@@ -1,0 +1,14 @@
+einops
+chumpy
+huggingface-hub
+manotorch
+numpy<2
+opencv-python
+pillow
+pyyaml
+safetensors
+scipy
+tensorboard
+torch
+torchvision
+tqdm

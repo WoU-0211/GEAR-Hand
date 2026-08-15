@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gear-hand"
+version = "0.1.0"
+description = "Geometry-first multi-view 3D hand reconstruction"
+readme = "README.md"
+license = "CC-BY-NC-4.0"
+license-files = ["LICENSE", "NOTICE.md", "third_party_licenses/VGGT-LICENSE.txt"]
+requires-python = ">=3.10"
+dependencies = [
+  "einops",
+  "chumpy",
+  "huggingface-hub",
+  "numpy<2",
+  "manotorch",
+  "opencv-python",
+  "pillow",
+  "pyyaml",
+  "safetensors",
+  "scipy",
+  "tensorboard",
+  "torch",
+  "torchvision",
+  "tqdm",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["gear_hand*", "vggt*"]
