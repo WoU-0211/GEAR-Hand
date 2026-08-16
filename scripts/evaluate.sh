@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-CONFIG="${CONFIG:-configs/reconstruction_refiner.yaml}"
+CONFIG="${CONFIG:-configs/evaluation.yaml}"
 CHECKPOINT="${CHECKPOINT:?Set CHECKPOINT to checkpoint.pt or a downloaded GEAR-Hand release directory}"
 PROTOCOL="${PROTOCOL:-all3}"
 OUTPUT_DIR="${OUTPUT_DIR:-outputs/eval/checkpoint}"

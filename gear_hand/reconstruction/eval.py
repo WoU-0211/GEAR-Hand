@@ -24,7 +24,7 @@ REFERENCE_NOTES = [
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser("Evaluate a GEAR-Hand checkpoint on multi-view hand crops")
-    parser.add_argument("--config", default="configs/reconstruction_refiner.yaml")
+    parser.add_argument("--config", default="configs/evaluation.yaml")
     parser.add_argument(
         "--checkpoint",
         required=True,
@@ -144,8 +144,6 @@ def _dataset_cfg(base_cfg: dict[str, Any], protocol: str, split: str, max_sample
     cfg["data"]["datasets"] = [protocol]
     cfg["data"]["max_samples"] = int(max_samples or 0)
     cfg["data"]["samples_per_epoch"] = 0
-    cfg.setdefault("training", {})
-    cfg["training"]["batch_size"] = 1
     return cfg
 
 
@@ -222,11 +220,10 @@ def evaluate_protocol(
         ),
         flush=True,
     )
-    dtype = torch.bfloat16 if base_cfg.get("training", {}).get("amp_dtype", "bf16") == "bf16" else torch.float16
     eval_cfg = base_cfg.get("eval", {})
-    loss_cfg = base_cfg.get("loss", {})
-    joint_target = str(eval_cfg.get("joint_target", loss_cfg.get("joint_target", "raw"))).lower()
-    joint2d_target = str(eval_cfg.get("joint2d_target", loss_cfg.get("joint2d_target", "raw"))).lower()
+    dtype = torch.bfloat16 if eval_cfg.get("amp_dtype", "bf16") == "bf16" else torch.float16
+    joint_target = str(eval_cfg.get("joint_target", "raw")).lower()
+    joint2d_target = str(eval_cfg.get("joint2d_target", "raw")).lower()
     use_mesh_joint_target = joint_target in {"mesh", "mesh_from_verts", "mano_mesh", "mesh_derived"}
     use_mesh_joint2d_target = joint2d_target in {"mesh", "mesh_projected", "mesh_from_verts", "mano_mesh"}
     model.eval()

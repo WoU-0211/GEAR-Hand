@@ -1,0 +1,83 @@
+project:
+  output_root: outputs/eval
+
+image:
+  crop_size: 518
+  crop_mode: centered_virtual_camera
+  principal_point: [259.0, 259.0]
+  bbox_expand: 1.0
+
+model:
+  official_checkpoint_path: checkpoints/vggt.pt
+  lora_checkpoint: null
+  init_lora: true
+  lora_rank: 64
+  lora_alpha: 128
+  lora_dropout: 0.0
+  lora_modules: [qkv, proj]
+  train_lora: false
+  vggt_token_dim: 2048
+  decoder_dim: 512
+  patch_layers: [4, 11, 17, 23]
+  memory_fusion: dpt
+  num_blocks: 4
+  num_heads: 8
+  mlp_ratio: 4.0
+  dropout: 0.0
+  camera_trunk_depth: 4
+  camera_iterations: 1
+  camera_num_heads: 8
+  camera_mlp_ratio: 4
+  num_hand_tokens: 18
+  head_hidden_dim: 512
+  root_depth_init: 0.6
+  root_depth_min: 0.05
+  dpt_memory:
+    patch_grid_size: 37
+    internal_features: 256
+    out_channels: [256, 512, 1024, 1024]
+    pos_embed: true
+    use_detail_residual: true
+    detail_layers: [4, 11]
+    detail_gamma_init: 0.05
+    final_upsample: false
+    partial_init_from_vggt_dpt: true
+    partial_init_source_head: point_head
+  refiner:
+    enabled: true
+    type: mesh_aligned_vertex
+    patch_layers: [2, 4, 8, 9]
+    feature_scales: [37, 74, 148]
+    dim37: 256
+    dim74: 128
+    dim148: 64
+    gate_dim: 128
+    gate_hidden_dim: 256
+    head_hidden_dim: 512
+    head_depth: 3
+    view_aggregation: confidence_only
+    residual_head_mode: ordered_vertex_mlp
+    vertex_bottleneck_dim: 16
+    num_vertices: 778
+    dropout: 0.0
+    root_uv_delta_scale: 32.0
+    log_depth_delta_scale: 0.25
+
+mano:
+  assets_root: assets/mano_v1_2
+  allow_mock: false
+  flat_hand_mean: true
+
+data:
+  datasets: [dexycb, ho3d, oakink]
+  roots:
+    dexycb_mv: /path/to/POEM-v2/dataset_tars/DexYCB_mv
+    ho3d_mv_test: /path/to/POEM-v2/dataset_tars/HO3D_mv_test
+    oakink_mv: /path/to/POEM-v2/dataset_tars/Oakink_mv
+  max_samples: 0
+
+eval:
+  joint_target: mesh_from_verts
+  joint2d_target: mesh_projected
+  report_raw_joint_diagnostics: true
+  amp_dtype: bf16

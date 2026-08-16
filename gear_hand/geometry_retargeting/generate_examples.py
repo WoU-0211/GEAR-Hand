@@ -141,7 +141,7 @@ def _write_sample(sample: dict[str, Any], out_dir: Path) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate centered virtual-crop preprocessing examples.")
-    parser.add_argument("--config", default="configs/geometry_retargeting_virtualcrop.yaml")
+    parser.add_argument("--config", default="configs/preprocessing_virtualcrop.yaml")
     parser.add_argument("--output-dir", default=None)
     parser.add_argument("--max-scan", type=int, default=200)
     args = parser.parse_args()

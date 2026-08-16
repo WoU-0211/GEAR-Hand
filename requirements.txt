@@ -8,7 +8,6 @@ pillow
 pyyaml
 safetensors
 scipy
-tensorboard
 torch
 torchvision
 tqdm

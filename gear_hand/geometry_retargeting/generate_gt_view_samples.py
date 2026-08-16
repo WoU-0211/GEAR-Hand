@@ -78,7 +78,7 @@ def _load_first_valid_sample(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate GT depth/point-cloud subsets for VGGT hand-crop preprocessing.")
-    parser.add_argument("--config", default="configs/geometry_retargeting_virtualcrop.yaml")
+    parser.add_argument("--config", default="configs/preprocessing_virtualcrop.yaml")
     parser.add_argument("--output-dir", default="outputs/geometry_retargeting/gt_view_samples")
     parser.add_argument("--index-mode", default="filesystem", choices=["filesystem"])
     parser.add_argument("--max-scan", type=int, default=200)

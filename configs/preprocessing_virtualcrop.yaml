@@ -1,0 +1,42 @@
+project:
+  official_vggt_path: .
+  output_root: outputs/preprocessing
+
+paths:
+  dexycb_root: /path/to/DexYCB
+  ho3d_root: /path/to/HO3D_v3
+  hggt_synthetic_root: /path/to/HGGT-synthetic-data
+  poem_v2_root: /path/to/POEM-v2
+  poem_v2_tars: /path/to/POEM-v2/dataset_tars
+
+preprocess:
+  crop_mode: virtual_camera
+  cache_virtual_crop: false
+  cache_point_map: false
+
+virtual_crop:
+  mode: centered_virtual_camera
+  crop_size: 518
+  principal_point: [259.0, 259.0]
+  hand_center_source: poem_bbox_center
+  hand_scale_source: poem_bbox_scale
+  depth_warp: inverse_projective_geometry
+
+image:
+  crop_size: 518
+  bbox_expand: 1.0
+
+datasets:
+  index_mode: filesystem
+  bbox_source: poem_tars
+  max_views:
+    dexycb: 8
+    ho3d: 5
+    hggt_synthetic: 10
+  max_samples:
+    dexycb: 0
+    ho3d: 0
+    hggt_synthetic: 0
+
+examples:
+  output_dir: outputs/preprocessing/examples
