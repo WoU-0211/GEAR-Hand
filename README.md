@@ -95,24 +95,13 @@ Set the VGGT, MANO, and dataset paths in `configs/evaluation.yaml`, then run:
 ```bash
 GPU=0 \
 CHECKPOINT=checkpoints/gear_hand \
-PROTOCOL=all3 \
-OUTPUT_DIR=outputs/eval/gear_hand \
+PROTOCOL=dexycb \
+OUTPUT_DIR=outputs/eval/dexycb \
 bash scripts/evaluate.sh
 ```
 
-Use `dexycb`, `ho3d`, or `oakink` to evaluate one dataset. The `all` protocol
-evaluates DexYCB and HO3D, while `all3` evaluates DexYCB, HO3D, and OakInk.
-
-Optional quick check on 20 HO3D samples:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 python -m gear_hand.reconstruction.eval \
-  --config configs/evaluation.yaml \
-  --checkpoint checkpoints/gear_hand \
-  --protocol ho3d \
-  --max-samples 20 \
-  --output-dir outputs/eval/smoke
-```
+Set `PROTOCOL` to `dexycb`, `ho3d`, or `oakink` and evaluate each dataset
+separately.
 
 The evaluator reports RR-MPJPE, RR-MPVPE, PA-MPJPE, PA-MPVPE, PCK AUC, and
 diagnostic absolute and crop-space 2D errors. Predicted and target 21-joint

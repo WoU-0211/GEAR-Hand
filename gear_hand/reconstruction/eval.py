@@ -32,9 +32,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--protocol",
-        choices=["ho3d", "dexycb", "oakink", "all", "all3"],
-        default="all",
-        help="'all' keeps the legacy HO3D+DexYCB eval; 'all3' evaluates HO3D+DexYCB+OakInk.",
+        choices=["ho3d", "dexycb", "oakink"],
+        required=True,
+        help="Dataset evaluation protocol.",
     )
     parser.add_argument("--output-dir", default="outputs/eval/checkpoint")
     parser.add_argument("--device", default=None, help="Defaults to cuda if available, otherwise cpu.")
@@ -368,54 +368,6 @@ def evaluate_protocol_with_oom_retry(
     raise RuntimeError(f"Evaluation failed after OOM retries for protocol={protocol}: {last_oom_message}") from None
 
 
-def combine_metrics(results: dict[str, dict[str, Any]], output_dir: Path) -> dict[str, Any]:
-    total = sum(int(m.get("num_samples", 0)) for m in results.values())
-    combined: dict[str, Any] = {
-        "protocol": "all",
-        "num_samples": total,
-        "protocols": results,
-        "reference_notes": REFERENCE_NOTES,
-        "headline_metrics": ["rr_mpjpe_mm", "rr_mpvpe_mm", "pa_mpjpe_mm", "pa_mpvpe_mm", "auc_j", "auc_v"],
-        "auc_j_auc_v_are_rr_auc_for_backward_compatibility": True,
-        "table_metrics": [
-            "rr_mpjpe_mm",
-            "rr_auc_j",
-            "rr_mpvpe_mm",
-            "rr_auc_v",
-            "pa_mpjpe_mm",
-            "pa_auc_j",
-            "pa_mpvpe_mm",
-            "pa_auc_v",
-        ],
-        "absolute_metrics_are_diagnostic_only": True,
-        "auc_note": "AUC is reported per protocol because HO3D and DexYCB use different threshold ranges.",
-    }
-    metric_keys = [
-        "rr_mpjpe_mm",
-        "rr_mpvpe_mm",
-        "pa_mpjpe_mm",
-        "pa_mpvpe_mm",
-        "joint2d_l1_px",
-        "joint2d_l2_px",
-        "absolute_mpjpe_mm_diagnostic",
-        "absolute_mpvpe_mm_diagnostic",
-        "root_mpjpe_mm_diagnostic",
-    ]
-    for key in metric_keys:
-        vals = []
-        weights = []
-        for metric in results.values():
-            value = metric.get(key)
-            n = int(metric.get("num_samples", 0))
-            if isinstance(value, (int, float)) and n > 0:
-                vals.append(float(value) * n)
-                weights.append(n)
-        combined[f"weighted_{key}"] = sum(vals) / sum(weights) if weights else float("nan")
-    path = output_dir / "metrics_all.json"
-    path.write_text(json.dumps(combined, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return combined
-
-
 def main() -> None:
     args = parse_args()
     cfg = load_yaml_config(args.config)
@@ -434,32 +386,22 @@ def main() -> None:
     if ckpt_info["missing_keys"] or ckpt_info["unexpected_keys"]:
         print(json.dumps({"event": "checkpoint_load_warning", **ckpt_info}, sort_keys=True), flush=True)
 
-    if args.protocol == "all":
-        protocols = ["ho3d", "dexycb"]
-    elif args.protocol == "all3":
-        protocols = ["ho3d", "dexycb", "oakink"]
-    else:
-        protocols = [args.protocol]
-    results: dict[str, dict[str, Any]] = {}
-    for protocol in protocols:
-        split = _default_split(protocol, args.split)
-        results[protocol] = evaluate_protocol_with_oom_retry(
-            model=model,
-            base_cfg=cfg,
-            protocol=protocol,
-            split=split,
-            output_dir=output_dir,
-            device=device,
-            max_samples=args.max_samples,
-            batch_size=_protocol_batch_size(args, protocol),
-            num_workers=_protocol_num_workers(args, protocol),
-            auc_steps=args.auc_steps,
-            amp=args.amp,
-            auto_reduce_batch_on_oom=not args.no_auto_reduce_batch_on_oom,
-        )
-    if args.protocol in {"all", "all3"}:
-        combined = combine_metrics(results, output_dir)
-        print(json.dumps({"event": "eval_all_done", "metrics_all_path": str(output_dir / "metrics_all.json"), **combined}, sort_keys=True), flush=True)
+    protocol = args.protocol
+    split = _default_split(protocol, args.split)
+    evaluate_protocol_with_oom_retry(
+        model=model,
+        base_cfg=cfg,
+        protocol=protocol,
+        split=split,
+        output_dir=output_dir,
+        device=device,
+        max_samples=args.max_samples,
+        batch_size=_protocol_batch_size(args, protocol),
+        num_workers=_protocol_num_workers(args, protocol),
+        auc_steps=args.auc_steps,
+        amp=args.amp,
+        auto_reduce_batch_on_oom=not args.no_auto_reduce_batch_on_oom,
+    )
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ cd "$ROOT"
 
 CONFIG="${CONFIG:-configs/evaluation.yaml}"
 CHECKPOINT="${CHECKPOINT:?Set CHECKPOINT to checkpoint.pt or a downloaded GEAR-Hand release directory}"
-PROTOCOL="${PROTOCOL:-all3}"
+PROTOCOL="${PROTOCOL:?Set PROTOCOL to dexycb, ho3d, or oakink}"
 OUTPUT_DIR="${OUTPUT_DIR:-outputs/eval/checkpoint}"
 GPU="${GPU:-0}"
 
