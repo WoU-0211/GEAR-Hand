@@ -65,8 +65,9 @@ place the licensed model files under:
 assets/mano_v1_2/
 ```
 
-GEAR-Hand uses `flat_hand_mean: true`. A different MANO mean-pose convention is
-not compatible with the released parameter heads.
+The released checkpoint uses the MANO learned mean-pose convention
+(`flat_hand_mean: false`). A different MANO mean-pose convention is not
+compatible with the released parameter heads.
 
 ### GEAR-Hand weights
 
