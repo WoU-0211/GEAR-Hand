@@ -46,9 +46,10 @@ def compute_similarity_transform(
 ) -> torch.Tensor:
     """Batched similarity Procrustes alignment.
 
-    Adapted from the WiLoR batched SVD implementation. The metric definition
-    was cross-checked against POEM-v2's PA evaluator.
-    This batched form avoids POEM-v2's scipy per-sample loop during full eval.
+    This is the batched equivalent of POEM-v2's ``orthogonal_procrustes``
+    alignment. In particular, it permits an orthogonal reflection, matching
+    POEM-v2 exactly rather than enforcing a proper rotation. The batched form
+    avoids the reference implementation's scipy per-sample loop.
     """
 
     if source.ndim == 2:
@@ -57,7 +58,6 @@ def compute_similarity_transform(
         target = target.unsqueeze(0)
     source = source.float()
     target = target.float()
-    batch_size = source.shape[0]
     s1 = source.permute(0, 2, 1)
     s2 = target.permute(0, 2, 1)
     mu1 = s1.mean(dim=2, keepdim=True)
@@ -67,10 +67,7 @@ def compute_similarity_transform(
     var1 = (x1 ** 2).sum(dim=(1, 2)).clamp_min(1e-12)
     k = torch.matmul(x1, x2.permute(0, 2, 1))
     u, _, v = torch.svd(k)
-    vh = v.permute(0, 2, 1)
-    z = torch.eye(u.shape[1], device=source.device, dtype=source.dtype).unsqueeze(0).repeat(batch_size, 1, 1)
-    z[:, -1, -1] *= torch.sign(torch.linalg.det(torch.matmul(u, vh))).to(source.dtype)
-    r = torch.matmul(torch.matmul(v, z), u.permute(0, 2, 1))
+    r = torch.matmul(v, u.permute(0, 2, 1))
     trace = torch.matmul(r, k).diagonal(offset=0, dim1=-1, dim2=-2).sum(dim=-1)
     scale = (trace / var1).view(batch_size, 1, 1)
     t = mu2 - scale * torch.matmul(r, mu1)
@@ -91,8 +88,8 @@ def pa_error_mm(
 ) -> np.ndarray:
     """Per-sample PA mean error in millimeters.
 
-    Metric follows POEM-v2's PAEval shape convention, while the alignment is
-    the WiLoR-style batched SVD implementation above for full-eval speed.
+    Metric and orthogonal alignment follow POEM-v2's PAEval convention. The
+    implementation above batches the same 3x3 SVD for full-eval speed.
     """
 
     target_np = _to_numpy(target).astype(np.float64)

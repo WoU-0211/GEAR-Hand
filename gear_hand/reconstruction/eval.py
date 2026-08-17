@@ -18,7 +18,7 @@ from gear_hand.reconstruction.model import GEARHandModel
 
 REFERENCE_NOTES = [
     "MPJPE/MPVPE and PCK/AUC follow the POEM-v2 evaluation convention.",
-    "PA alignment follows the WiLoR batched SVD implementation.",
+    "PA alignment is the batched equivalent of POEM-v2 orthogonal Procrustes.",
 ]
 
 
