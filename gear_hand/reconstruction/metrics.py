@@ -58,6 +58,7 @@ def compute_similarity_transform(
         target = target.unsqueeze(0)
     source = source.float()
     target = target.float()
+    batch_size = source.shape[0]
     s1 = source.permute(0, 2, 1)
     s2 = target.permute(0, 2, 1)
     mu1 = s1.mean(dim=2, keepdim=True)
