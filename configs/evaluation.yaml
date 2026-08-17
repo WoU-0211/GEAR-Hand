@@ -66,7 +66,10 @@ model:
 mano:
   assets_root: assets/mano_v1_2
   allow_mock: false
-  flat_hand_mean: true
+  # The released checkpoint was trained with the MANO mean-pose buffer enabled.
+  # Keep this false so the separately licensed MANO assets reconstruct the same
+  # pose convention without redistributing MANO model data in our checkpoint.
+  flat_hand_mean: false
 
 data:
   datasets: [dexycb, ho3d, oakink]
