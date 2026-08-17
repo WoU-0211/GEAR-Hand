@@ -14,7 +14,7 @@ Python 3.10 or newer is recommended. Install a PyTorch and torchvision build
 that matches your CUDA environment, then install GEAR-Hand:
 
 ```bash
-git clone https://github.com/NiuNewHIT/GEAR-Hand.git
+git clone https://github.com/WoU-0211/GEAR-Hand.git
 cd GEAR-Hand
 pip install -e .
 ```
@@ -100,8 +100,10 @@ OUTPUT_DIR=outputs/eval/gear_hand \
 bash scripts/evaluate.sh
 ```
 
-Supported protocols are `dexycb`, `ho3d`, `oakink`, `all`, and `all3`. For a
-short installation and data check:
+Use `dexycb`, `ho3d`, or `oakink` to evaluate one dataset. The `all` protocol
+evaluates DexYCB and HO3D, while `all3` evaluates DexYCB, HO3D, and OakInk.
+
+Optional quick check on 20 HO3D samples:
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 python -m gear_hand.reconstruction.eval \
