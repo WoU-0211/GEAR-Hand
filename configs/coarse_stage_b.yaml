@@ -1,0 +1,51 @@
+# Clean Stage B: full Stage A MODEL warm-start; reset training state and step.
+extends: coarse_stage_a.yaml
+project:
+  output_root: outputs/coarse_stage_b
+model:
+  # The complete Stage A checkpoint supplies VGGT, LoRA, memory, and heads.
+  official_checkpoint_path: null
+  lora_checkpoint: null
+  init_lora: true
+  train_lora: true
+  dpt_memory:
+    partial_init_from_vggt_dpt: false
+data:
+  datasets: [dexycb, ho3d, oakink]
+  roots:
+    oakink_mv: data/POEM-v2/dataset_tars/Oakink_mv
+  random_view_choices:
+    dexycb: [2, 3, 4, 5, 6, 8]
+    ho3d: [2, 3, 4, 5]
+    oakink: [2, 3, 4]
+loss:
+  global_orient: 0.001
+  hand_pose: 0.001
+  betas: 0.0005
+  camera_schedule:
+    enabled: false
+    ramp_steps: 1000
+optimizer:
+  lr: 3.0e-6
+  param_groups:
+    vggt_lora: 1.0e-6
+    memory: 3.0e-6
+    decoder: 3.0e-6
+    camera_head: 3.0e-6
+    hand_head: 3.0e-6
+  param_group_min_lrs:
+    vggt_lora: 1.0e-8
+training:
+  dataset_mix:
+    dexycb: 0.35
+    ho3d: 0.35
+    oakink: 0.30
+  max_images_per_gpu: 20
+  max_steps: 30000
+  seed: 2111
+  trainable_scope: lora_decoder
+checkpoint:
+  initialization: previous_stage
+  require_full_warm_start: true
+logging:
+  tensorboard_dir: outputs/coarse_stage_b/tensorboard

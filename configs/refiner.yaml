@@ -1,0 +1,53 @@
+# Train a NEW Ordered-Vertex Refiner on the clean Stage B checkpoint.
+# All Coarse modules, including aggregator LoRA, remain frozen.
+extends: coarse_stage_b.yaml
+project:
+  output_root: outputs/refiner
+model:
+  train_lora: false
+  refiner:
+    enabled: true
+    type: mesh_aligned_vertex
+    patch_layers: [2, 4, 8, 9]
+    feature_scales: [37, 74, 148]
+    dim37: 256
+    dim74: 128
+    dim148: 64
+    gate_dim: 128
+    gate_hidden_dim: 256
+    head_hidden_dim: 512
+    head_depth: 3
+    view_aggregation: confidence_only
+    residual_head_mode: ordered_vertex_mlp
+    vertex_bottleneck_dim: 16
+    num_vertices: 778
+    dropout: 0.0
+    root_uv_delta_scale: 32.0
+    log_depth_delta_scale: 0.25
+loss:
+  camera: 0.0
+  intermediate_hand:
+    enabled: false
+  refiner_root_uv: 0.05
+  refiner_root_uv_beta_px: 5.0
+  refiner_root_log_depth: 0.1
+  refiner_root_log_depth_beta: 0.05
+  refiner_delta_pose_reg: 0.001
+  refiner_delta_betas_reg: 0.001
+  refiner_delta_root_uvd_reg: 0.001
+optimizer:
+  lr: 5.0e-5
+  min_lr: 1.0e-7
+  warmup_steps: 500
+  # Clear inherited Coarse LR overrides: only Refiner is trainable.
+  param_groups: null
+  param_group_min_lrs: null
+training:
+  trainable_scope: refiner_only
+  max_steps: 12000
+  max_images_per_gpu: 16
+  seed: 2077
+checkpoint:
+  warm_start_exclude_prefixes: [refiner.]
+logging:
+  tensorboard_dir: outputs/refiner/tensorboard

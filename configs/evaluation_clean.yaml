@@ -1,0 +1,5 @@
+# Evaluate a model trained by the new clean A -> B -> Refiner workflow.
+# Keep evaluation.yaml unchanged for the historical published checkpoint.
+extends: evaluation.yaml
+mano:
+  flat_hand_mean: true

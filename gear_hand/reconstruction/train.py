@@ -25,7 +25,9 @@ from gear_hand.checkpoint import (
     extract_model_state,
     load_checkpoint_state,
     validate_inference_state_for_model,
+    validate_mano_release_contract,
 )
+from gear_hand.config import validate_stage_initialization
 from gear_hand.reproducibility import seed_everything, seed_worker
 from gear_hand.reconstruction.data_wds import POEMHandCropDataset, poem_hand_collate, load_yaml_config
 from gear_hand.reconstruction.losses import compute_losses
@@ -34,7 +36,7 @@ from gear_hand.reconstruction.model import GEARHandModel
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser("GEAR-Hand training on multi-view hand crops")
-    p.add_argument("--config", default="configs/reconstruction_coarse.yaml")
+    p.add_argument("--config", default="configs/coarse_stage_a.yaml")
     p.add_argument("--resume", default=None)
     p.add_argument("--warm-start", default=None, help="Load matching model weights only; optimizer/scheduler start fresh.")
     p.add_argument("--max-steps", type=int, default=None)
@@ -296,16 +298,20 @@ def warm_start_model(
     device: torch.device,
     rank: int,
     exclude_prefixes: list[str] | tuple[str, ...] | None = None,
+    require_full_model: bool = False,
 ) -> None:
     state, checkpoint_info = load_checkpoint_state(path)
     exclude_prefixes = tuple(str(x) for x in (exclude_prefixes or []))
     raw = model.module if isinstance(model, DistributedDataParallel) else model
+    validate_mano_release_contract(raw, checkpoint_info)
     if checkpoint_info["format"] in {"gear_hand_release_safetensors", "gear_hand_full_safetensors"}:
         validate_inference_state_for_model(raw, state)
     current = raw.state_dict()
     # Licensed MANO buffers are not trainable. Never silently change the pose
     # convention when loading weights from a historical model.
     mean_key = "mano.layer.th_hands_mean"
+    if require_full_model and checkpoint_info["format"] == "pytorch_training_checkpoint" and mean_key not in state:
+        raise ValueError("Full warm-start checkpoint is missing its saved MANO mean buffer")
     if mean_key in state and not torch.equal(state[mean_key].cpu(), current[mean_key].cpu()):
         raise ValueError(
             "Warm-start MANO mean buffer differs from the configured MANO convention. "
@@ -328,9 +334,11 @@ def warm_start_model(
         matched[key] = value
     required = {k for k in current if not k.startswith(("vggt.", "mano.", "refiner."))}
     required.update(k for k in current if k.endswith((".lora_A", ".lora_B")))
+    if require_full_model:
+        required.update(k for k in current if k.startswith("vggt."))
     missing_required = sorted(required.difference(matched))
     if missing_required:
-        raise ValueError(f"Warm-start is missing learned Coarse tensors: {missing_required[:8]}")
+        raise ValueError(f"Warm-start is missing required model tensors: {missing_required[:8]}")
     if skipped_shape:
         raise ValueError(f"Warm-start tensor shape mismatches: {skipped_shape[:8]}")
     missing, unexpected = raw.load_state_dict(matched, strict=False)
@@ -768,6 +776,7 @@ def build_optimizer(
     weight_decay = float(opt_cfg.get("weight_decay", 0.01))
     betas = tuple(opt_cfg.get("betas", [0.9, 0.95]))
     lr_groups = opt_cfg.get("param_groups", {}) or {}
+    min_lr_groups = opt_cfg.get("param_group_min_lrs", {}) or {}
     named = _named_trainable_params(model)
     if not named:
         raise RuntimeError("No trainable parameters after applying trainable_scope")
@@ -782,7 +791,7 @@ def build_optimizer(
             continue
         group_lr = float(lr_groups.get(group_name, base_lr))
         # Keep the same cosine ratio for lower-LR groups unless explicitly overridden.
-        group_min_lr = float(opt_cfg.get("param_group_min_lrs", {}).get(group_name, min(base_min_lr, group_lr)))
+        group_min_lr = float(min_lr_groups.get(group_name, min(base_min_lr, group_lr)))
         group_params = [param for _, param in entries]
         param_groups.append(
             {
@@ -878,6 +887,7 @@ def smoke_grad_checks(
 def main():
     args = parse_args()
     cfg = load_yaml_config(args.config)
+    validate_stage_initialization(cfg, resume=args.resume, warm_start=args.warm_start)
     if args.smoke:
         cfg["data"]["max_samples"] = 8
         cfg["data"]["samples_per_epoch"] = 4
@@ -932,8 +942,6 @@ def main():
     amp_enabled = bool(cfg["training"].get("amp", True)) and torch.cuda.is_available()
     amp_dtype = torch.bfloat16 if cfg["training"].get("amp_dtype", "bf16") == "bf16" else torch.float16
     scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled and amp_dtype == torch.float16)
-    if args.resume and args.warm_start:
-        raise ValueError("--resume and --warm-start are mutually exclusive; use resume for exact checkpoints or warm-start after architecture changes")
     step = 0
     if args.resume:
         ckpt_cfg = cfg.get("checkpoint", {})
@@ -956,6 +964,7 @@ def main():
             device,
             rank,
             exclude_prefixes=cfg.get("checkpoint", {}).get("warm_start_exclude_prefixes", []),
+            require_full_model=bool(cfg.get("checkpoint", {}).get("require_full_warm_start", False)),
         )
     out_dir = Path(cfg["project"].get("output_root", "outputs/gear_hand")) / "checkpoints"
     micro_step = step * grad_accum_steps

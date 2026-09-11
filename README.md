@@ -132,22 +132,29 @@ convention.
 
 ## Training
 
-The documented training workflow uses the **two final stages validated by the
-released model**: joint Coarse finetuning on DexYCB/HO3D/OakInk, then frozen-Coarse
-Ordered-Vertex Refiner training. It is not a from-scratch reproduction of the
-earlier geometry retargeting and Coarse warm-start history.
+The training workflow starts from **geometry-retargeted LoRA**, not a trained
+Coarse decoder: clean Coarse Stage A, joint Stage B, then a new frozen-Coarse
+Ordered-Vertex Refiner. The former Tiny-MANO warm-start training recipes have
+been removed.
 
 | Stage | Config | Steps | Trainable components |
 |---|---|---:|---|
-| Coarse | `configs/reconstruction_coarse_validated.yaml` | 30,000 | Aggregator LoRA, DPT memory, GGC, camera and hand heads |
-| Refiner | `configs/reconstruction_refiner_validated.yaml` | 12,000 | Three-scale sampling pyramid, gates, view confidence, Ordered-Vertex residual head |
+| Coarse A | `configs/coarse_stage_a.yaml` | 50,000 | New DPT memory, GGC, camera and hand heads; LoRA frozen |
+| Coarse B | `configs/coarse_stage_b.yaml` | 30,000 | Aggregator LoRA plus all Coarse modules |
+| Refiner | `configs/refiner.yaml` | 12,000 | Three-scale sampling pyramid, gates, view confidence, Ordered-Vertex residual head |
 
-The Coarse recipe requires the historical **Tiny-MANO Coarse initializer**;
-the Refiner recipe requires the complete final Coarse checkpoint. Neither is
-equivalent to initializing Coarse directly from geometry-only LoRA. See
-[training commands, hyperparameters, and checkpoint provenance](docs/training.md).
-Geometry-retargeting and other engineering recipes remain in the source tree,
-but are not additional steps in this documented workflow.
+Stage A uses uniform downstream LR `5e-5`, DexYCB/HO3D `0.5/0.5`;
+Stage B uses LoRA LR `1e-6`, downstream LR `3e-6`, and
+DexYCB/HO3D/OakInk `0.35/0.35/0.30`. Refiner LR is `5e-5`.
+See [training commands, hyperparameters, and initializer requirements](docs/training.md).
+Geometry-retargeting and complete preprocessing code remain included.
+
+**These are clean training recipes, not the historical training chain of the
+published checkpoint.** Do not attribute the archived scores below to a new
+run without evaluation. All new training stages use `flat_hand_mean: true`;
+evaluate their outputs with `evaluation_clean.yaml` (or
+`evaluation_clean_coarse.yaml`). The published historical model continues to
+use the unchanged `evaluation.yaml` and its saved MANO convention.
 
 | Module | Implementation |
 |---|---|

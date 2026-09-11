@@ -1,0 +1,4 @@
+extends: evaluation_clean.yaml
+model:
+  refiner:
+    enabled: false

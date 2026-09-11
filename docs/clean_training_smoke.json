@@ -1,0 +1,130 @@
+{
+  "no_optimizer_steps": true,
+  "stages": {
+    "coarse_stage_a": {
+      "trainable_parameters": 68153132,
+      "datasets": {
+        "dexycb": {
+          "loss_total": 5.778100490570068,
+          "nonzero_gradient_tensors": 10,
+          "lora_gradient_tensors": 0,
+          "frozen_gradients_absent": true,
+          "views": 2,
+          "finite": true,
+          "verts_shape": [
+            1,
+            778,
+            3
+          ]
+        },
+        "ho3d": {
+          "loss_total": 11.374820709228516,
+          "nonzero_gradient_tensors": 10,
+          "lora_gradient_tensors": 0,
+          "frozen_gradients_absent": true,
+          "views": 2,
+          "finite": true,
+          "verts_shape": [
+            1,
+            778,
+            3
+          ]
+        }
+      },
+      "mano_mean_nonzero": 0,
+      "base": "new Coarse from retargeted LoRA"
+    },
+    "coarse_stage_b": {
+      "trainable_parameters": 87027500,
+      "datasets": {
+        "dexycb": {
+          "loss_total": 3.940084457397461,
+          "nonzero_gradient_tensors": 425,
+          "lora_gradient_tensors": 192,
+          "frozen_gradients_absent": true,
+          "views": 2,
+          "finite": true,
+          "verts_shape": [
+            1,
+            778,
+            3
+          ]
+        },
+        "ho3d": {
+          "loss_total": 0.8155882358551025,
+          "nonzero_gradient_tensors": 425,
+          "lora_gradient_tensors": 192,
+          "frozen_gradients_absent": true,
+          "views": 2,
+          "finite": true,
+          "verts_shape": [
+            1,
+            778,
+            3
+          ]
+        },
+        "oakink": {
+          "loss_total": 1.7201656103134155,
+          "nonzero_gradient_tensors": 425,
+          "lora_gradient_tensors": 192,
+          "frozen_gradients_absent": true,
+          "views": 2,
+          "finite": true,
+          "verts_shape": [
+            1,
+            778,
+            3
+          ]
+        }
+      },
+      "mano_mean_nonzero": 0,
+      "base": "Stage A 50k (shape/convention smoke, not a trained Stage B)"
+    },
+    "refiner": {
+      "trainable_parameters": 9917193,
+      "datasets": {
+        "dexycb": {
+          "loss_total": 0.7992972135543823,
+          "nonzero_gradient_tensors": 6,
+          "lora_gradient_tensors": 0,
+          "frozen_gradients_absent": true,
+          "views": 2,
+          "finite": true,
+          "verts_shape": [
+            1,
+            778,
+            3
+          ]
+        },
+        "ho3d": {
+          "loss_total": 0.34247589111328125,
+          "nonzero_gradient_tensors": 6,
+          "lora_gradient_tensors": 0,
+          "frozen_gradients_absent": true,
+          "views": 2,
+          "finite": true,
+          "verts_shape": [
+            1,
+            778,
+            3
+          ]
+        },
+        "oakink": {
+          "loss_total": 0.8362762928009033,
+          "nonzero_gradient_tensors": 6,
+          "lora_gradient_tensors": 0,
+          "frozen_gradients_absent": true,
+          "views": 2,
+          "finite": true,
+          "verts_shape": [
+            1,
+            778,
+            3
+          ]
+        }
+      },
+      "mano_mean_nonzero": 0,
+      "base": "Stage A 50k (shape/convention smoke, not a trained Stage B)"
+    }
+  }
+}

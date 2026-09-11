@@ -1,7 +1,7 @@
-# New Refiner-only training on a CLEAN Coarse checkpoint (flat_hand_mean=true).
-# For the historical released Coarse, use reconstruction_refiner_released_coarse.yaml.
+# Clean Stage A: frozen geometry-retargeted LoRA, new Coarse decoder/heads.
+# DPT memory uses official point-head partial initialization. No Coarse warm-start.
 project:
-  output_root: outputs/reconstruction_refiner
+  output_root: outputs/coarse_stage_a
 image:
   crop_size: 518
   crop_mode: centered_virtual_camera
@@ -11,10 +11,7 @@ image:
   bbox_expand: 1.0
 model:
   official_checkpoint_path: checkpoints/vggt.pt
-  # The full Coarse checkpoint supplied through WARM_START already contains
-  # the LoRA tensors. init_lora creates their modules before that state loads.
-  lora_checkpoint: null
-  init_lora: true
+  lora_checkpoint: checkpoints/geometry_retargeting/lora_only.pt
   lora_rank: 64
   lora_alpha: 128
   lora_dropout: 0.0
@@ -59,32 +56,6 @@ model:
     final_upsample: false
     partial_init_from_vggt_dpt: true
     partial_init_source_head: point_head
-  refiner:
-    enabled: true
-    type: mesh_aligned_vertex
-    patch_layers:
-    - 2
-    - 4
-    - 8
-    - 9
-    feature_scales:
-    - 37
-    - 74
-    - 148
-    dim37: 256
-    dim74: 128
-    dim148: 64
-    gate_dim: 128
-    gate_hidden_dim: 256
-    head_hidden_dim: 512
-    head_depth: 3
-    view_aggregation: confidence_only
-    residual_head_mode: ordered_vertex_mlp
-    vertex_bottleneck_dim: 16
-    num_vertices: 778
-    dropout: 0.0
-    root_uv_delta_scale: 32.0
-    log_depth_delta_scale: 0.25
 mano:
   assets_root: assets/mano_v1_2
   allow_mock: false
@@ -93,29 +64,21 @@ data:
   datasets:
   - dexycb
   - ho3d
-  - oakink
   roots:
     dexycb_mv: data/POEM-v2/dataset_tars/DexYCB_mv
     ho3d_mv: data/POEM-v2/dataset_tars/HO3D_mv
     ho3d_mv_test: data/POEM-v2/dataset_tars/HO3D_mv_test
-    oakink_mv: data/POEM-v2/dataset_tars/Oakink_mv
   random_view_choices:
     dexycb:
-    - 2
-    - 3
     - 4
     - 5
     - 6
     - 8
     ho3d:
-    - 2
     - 3
     - 4
     - 5
-    oakink:
-    - 2
-    - 3
-    - 4
+    - 5
   samples_per_epoch: 10000
   max_samples: 0
 loss:
@@ -148,7 +111,7 @@ loss:
     weight: 0.05
     pip_tip_weight: 0.5
   joint2d: 2.0
-  camera: 0.0
+  camera: 2.0
   camera_trans: 1.0
   camera_rot: 1.0
   camera_fov: 0.1
@@ -156,13 +119,13 @@ loss:
   camera_stage_gamma: 0.6
   camera_stage_normalize: true
   camera_schedule:
-    enabled: false
+    enabled: true
     start_weight: 1.0
     final_weight: 2.0
     start_step: 0
-    ramp_steps: 1000
+    ramp_steps: 5000
   intermediate_hand:
-    enabled: false
+    enabled: true
     weight: 0.2
     gamma: 0.6
     normalize_stage_weights: true
@@ -170,9 +133,9 @@ loss:
     include_joint2d: false
   front: 0.01
   front_epsilon: 0.0001
-  global_orient: 0.001
-  hand_pose: 0.001
-  betas: 0.0005
+  global_orient: 0.02
+  hand_pose: 0.02
+  betas: 0.005
   weak_root: false
   weak_root_weight: 0.05
   hand_pose_loss_type: geodesic
@@ -202,47 +165,47 @@ loss:
     mcp_pip_weight: 1.0
     pip_dip_weight: 1.0
     dip_tip_weight: 1.0
-  refiner_root_uv: 0.05
-  refiner_root_uv_beta_px: 5.0
-  refiner_root_log_depth: 0.1
-  refiner_root_log_depth_beta: 0.05
-  refiner_delta_pose_reg: 0.001
-  refiner_delta_betas_reg: 0.001
-  refiner_delta_root_uvd_reg: 0.001
 optimizer:
+  type: AdamW
   lr: 5.0e-05
-  min_lr: 1.0e-07
+  min_lr: 1.0e-08
   betas:
   - 0.9
   - 0.95
   weight_decay: 0.01
   grad_clip: 1.0
-  warmup_steps: 500
+  warmup_steps: 2000
   param_groups:
-    refiner: 5.0e-05
+    memory: 5.0e-05
+    decoder: 5.0e-05
+    camera_head: 5.0e-05
+    hand_head: 5.0e-05
   param_group_min_lrs:
-    refiner: 1.0e-07
+    memory: 1.0e-08
+    decoder: 1.0e-08
+    camera_head: 1.0e-08
+    hand_head: 1.0e-08
 training:
   batch_size: 4
   num_workers: 2
   grad_accum_steps: 4
   dynamic_image_budget: true
   dataset_mix:
-    dexycb: 0.35
-    ho3d: 0.35
-    oakink: 0.3
-  max_images_per_gpu: 16
-  max_steps: 12000
+    dexycb: 0.5
+    ho3d: 0.5
+  max_images_per_gpu: 32
+  max_steps: 50000
   amp: true
   amp_dtype: bf16
-  seed: 2077
-  trainable_scope: refiner_only
+  seed: 2110
+  trainable_scope: decoder
 checkpoint:
+  initialization: retargeted_lora
   save_every_steps: 1000
   warm_start_exclude_prefixes: []
 logging:
   log_every_steps: 20
-  tensorboard_dir: outputs/reconstruction_refiner/tensorboard
+  tensorboard_dir: outputs/coarse_stage_a/tensorboard
 eval:
   joint_target: mesh_from_verts
   joint2d_target: mesh_projected

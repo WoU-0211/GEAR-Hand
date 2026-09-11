@@ -2,12 +2,17 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-CONFIG="${CONFIG:-configs/reconstruction_coarse.yaml}"
+CONFIG="${CONFIG:-configs/coarse_stage_a.yaml}"
 GPUS="${GPUS:-0,1,2,3}"
 MASTER_PORT="${MASTER_PORT:-29531}"
 RESUME="${RESUME:-}"
 WARM_START="${WARM_START:-}"
 PYTHON="${PYTHON:-python}"
+"$PYTHON" - "$CONFIG" "$RESUME" "$WARM_START" <<'PY'
+import sys
+from gear_hand.config import load_config, validate_stage_initialization
+validate_stage_initialization(load_config(sys.argv[1]), resume=sys.argv[2], warm_start=sys.argv[3])
+PY
 NPROC=$("$PYTHON" - <<PY
 print(len("$GPUS".split(',')))
 PY
