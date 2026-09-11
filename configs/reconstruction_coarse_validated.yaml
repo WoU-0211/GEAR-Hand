@@ -1,0 +1,21 @@
+# Last joint Coarse run used by the released model, not a from-scratch recipe.
+# Requires WARM_START pointing to the complete historical Tiny-MANO checkpoint.
+# Paths/names are normalized; the effective saved MANO convention is explicit.
+extends: reconstruction_coarse.yaml
+project:
+  output_root: outputs/coarse_validated
+model:
+  official_checkpoint_path: null
+  lora_checkpoint: null
+  init_lora: true
+mano:
+  flat_hand_mean: false
+loss:
+  camera_schedule:
+    enabled: true
+    start_weight: 1.0
+    final_weight: 2.0
+    start_step: 0
+    ramp_steps: 1000
+logging:
+  tensorboard_dir: outputs/coarse_validated/tensorboard

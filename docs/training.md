@@ -1,118 +1,179 @@
-# Training Recipes and Released-Model Provenance
+# Validated Coarse and Refiner Training
 
-## Two Different Purposes
+## Scope and Provenance
 
-The configs in this release are **engineering recipes for new experiments**.
-They are not a claim that the selected checkpoint was produced by a single
-clean run with those settings. Historical models used successive warm starts,
-freezing changes, loss-weight ablations, and joint finetuning. Do not label a
-new recipe's results as a reproduction of the released scores without evaluation.
+This guide documents only the two final training stages associated with the
+released model. Their settings were checked against the archived run configs:
 
-The selected Coarse checkpoint finished a 30,000-step joint LoRA/decoder run
-on DexYCB, HO3D, and OakInk. It was warm-started from an earlier DPT-memory
-Coarse model, not initialized directly from geometry-retargeted LoRA.
-The released Ordered-Vertex Refiner then trained for 12,000 steps with the
-Coarse model frozen. Refiner layers are [2, 4, 8, 9], with three sampling
-scales [37, 74, 148] and confidence-only view aggregation.
+- Coarse: `baseline_hggt_mlp_virtualcrop_dexho3doakfull_loraft_30k_s1`.
+- Refiner: `baseline_hggt_mlp_virtualcrop_dexho3doakfull_refiner_v2_vertexgated_confonly_vertextoken_s1`.
+
+The Coarse stage was warm-started from
+`baseline_hggt_mlp_virtualcrop_dptbalanced_tinymano_aggressive_s1`.
+That initializer already contained a trained Coarse decoder and retargeted
+LoRA; it was **not** geometry-only LoRA plus a randomly initialized decoder.
+Its earlier training history is not reproduced by these two commands.
+The complete released model contains the final Coarse state unchanged by
+Refiner-only training, not the earlier Tiny-MANO initializer.
+
+The configs below preserve the archived loss/optimizer settings, with relative
+paths, normalized module names, explicit checkpoint initialization, and the
+effective MANO convention. Seed handling and strict checkpoint checks in this
+release are engineering improvements. A new run is not guaranteed to reproduce
+the archived scores exactly; evaluate it before reporting results.
+
+Geometry-retargeting code, preprocessing, and alternative clean-training
+configs remain available, but their training instructions are intentionally
+outside this guide. They must not be presented as the historical source of
+the released scores.
 
 ## MANO Compatibility
 
 The archived selected checkpoint's config says `flat_hand_mean: true`, but
 its saved `mano.layer.th_hands_mean` buffer is nonzero. Loading the full
-checkpoint restores that buffer. Therefore the public inference config uses
-`flat_hand_mean: false` to reconstruct the same buffer from separately licensed
-MANO assets. This is an inference-compatibility requirement, not a new metric
-or a correction to the historical training run.
+checkpoint restores that buffer. The validated configs explicitly use
+`flat_hand_mean: false` to reconstruct the same saved convention from separately
+licensed MANO assets. This is a checkpoint-compatibility requirement, not a
+change to mesh-derived geometry targets or evaluation metrics.
 
-Clean training recipes instead explicitly use `flat_hand_mean: true`.
-Warm-start validation rejects an incompatible saved MANO mean buffer, so
-training cannot silently switch conventions. Geometry targets still come from
-the provided meshes and the same 21-joint regressor/fingertip mapping.
+Warm-start validation rejects an incompatible saved mean buffer. Do not change
+this option to train a historical parameter head under a different convention.
+Other clean-training configs use `flat_hand_mean: true`; they are separate
+experiments and are not interchangeable with these validated recipes.
 
-## New Training Pipeline
+## Required Inputs
 
-All commands run from the repository root. Set paths as described in
-[data preparation](data.md); install dependencies first. Launchers detach via
-`nohup`, report a PID/log, and never delete earlier runs.
+Run commands from the repository root after installation and
+[data preparation](data.md). Set the dataset roots and MANO asset path in the
+configs. Example local aliases for the **trusted full training checkpoints**:
 
-1. Geometry-first retargeting: frozen official VGGT base and camera/depth/point
-   heads, only aggregator attention qkv/proj LoRA trainable (r=64, alpha=128).
-   The supplied recipe uses DexYCB/HO3D equally, 50k steps, AdamW LR 5e-5,
-   warmup 2k, min LR 1e-6, bf16. This is a suggested recipe; the final released
-   LoRA is further jointly finetuned and is **not** a geometry-only initializer.
+```text
+checkpoints/tinymano_coarse/checkpoint.pt  # historical Tiny-MANO initializer
+checkpoints/coarse_final/checkpoint.pt    # final three-dataset 30k Coarse
+```
 
-   ```bash
-   GPUS=0,1,2,3 bash scripts/train_geometry_retargeting.sh
-   ```
+These `.pt` files must contain the full VGGT base, LoRA, and Coarse state.
+The validated configs intentionally do not load an additional official VGGT
+file or a separate LoRA file. **Always supply WARM_START or RESUME**; do not
+launch these configs without pretrained weights. The Tiny-MANO initializer is
+not distributed inside the final inference checkpoint.
 
-2. Frozen-LoRA Coarse bootstrap: geometry-only LoRA checkpoint plus newly
-   initialized Coarse decoder/heads, DPT-compatible partial initialization for
-   memory, 50k steps. LR 5e-5 for downstream groups, warmup 2k, min LR 1e-8.
-   Three datasets use ratios 0.35/0.35/0.30. This is separate from the
-   historical two-dataset bootstrap experiments.
+## Coarse Joint Finetuning
 
-   ```bash
-   CONFIG=configs/reconstruction_bootstrap.yaml GPUS=0,1,2,3 \
-     bash scripts/train_reconstruction.sh
-   ```
+Use `configs/reconstruction_coarse_validated.yaml` to reproduce the final
+Coarse stage's settings. Load Tiny-MANO **model weights only**, reset optimizer,
+scheduler, scaler, and step, and train for 30,000 new optimizer steps.
 
-3. Joint Coarse finetuning: warm-start bootstrap **model weights only**;
-   optimizer/scheduler/scaler/step start afresh. 30k steps, downstream LR 3e-6,
-   LoRA LR 1e-6, warmup 2k, min LR 1e-8. Official non-LoRA weights stay frozen.
-   MANO weights become auxiliary terms: orientation=0.001, pose=0.001,
-   betas=0.0005. Geometry and finger-aware supervision remain enabled.
+Train aggregator attention LoRA (`r=64`, `alpha=128`), DPT memory, GGC, camera
+head, and hand head. Official non-LoRA VGGT tensors stay frozen.
 
-   ```bash
-   CONFIG=configs/reconstruction_coarse.yaml GPUS=0,1,2,3 \
-   WARM_START=outputs/reconstruction_bootstrap/checkpoints/checkpoint.pt \
-     bash scripts/train_reconstruction.sh
-   ```
+| Setting | Value |
+|---|---|
+| AdamW base/downstream LR | `3e-6` |
+| Aggregator LoRA LR | `1e-6` |
+| Minimum LR (all groups) | `1e-8` |
+| Warmup | 2,000 steps, followed by cosine decay |
+| AdamW betas / weight decay | `(0.9, 0.95)` / `0.01` |
+| Gradient clipping | `1.0` |
+| Image budget / GPU | 20 |
+| Gradient accumulation | 4 |
+| Precision | bf16 autocast |
+| Save interval | 1,000 steps |
 
-4. Refiner-only: freeze the entire Coarse model. Train the Ordered-Vertex
-   residual head, layer-scale gates, view confidence, and sampling pyramid.
-   12k steps, LR 5e-5, warmup 500, min LR 1e-7, image budget 16/GPU.
+Main loss weights: vertices `10`, joint3D `20`, joint2D `2`, global orientation
+`0.001`, local pose `0.001`, betas `0.0005`. The archived camera schedule ramps
+from `1` to `2` over the first 1,000 steps, then stays at `2`. This differs from
+the fixed-camera-weight alternative in `reconstruction_coarse.yaml`.
+Normalized intermediate hand supervision has weight `0.2`; 2D supervision is
+final-stage only and includes all valid input views. Weighted joints, bone
+direction, and bone length remain enabled; finger chain remains disabled.
 
-   ```bash
-   CONFIG=configs/reconstruction_refiner.yaml GPUS=0,1,2,3 \
-   WARM_START=outputs/reconstruction_coarse/checkpoints/checkpoint.pt \
-     bash scripts/train_reconstruction.sh
-   ```
+Example two-GPU launch:
 
-   To train a new Refiner on the historical released full Coarse checkpoint,
-   use `configs/reconstruction_refiner_released_coarse.yaml` instead, which
-   matches its effective MANO mean-buffer convention.
+```bash
+CONFIG=configs/reconstruction_coarse_validated.yaml GPUS=0,1 \
+WARM_START=checkpoints/tinymano_coarse/checkpoint.pt \
+  bash scripts/train_reconstruction.sh
+```
 
-## Batch Budget and Resume
+The output is `outputs/coarse_validated/`. Do not use the final 30k Coarse
+checkpoint as the input and call another 30k continuation the same experiment.
 
-Coarse recipes use image budget 20/GPU and 4 gradient accumulation microsteps.
-The sampler chooses a dataset first, then a legal view count for that dataset,
-then the per-GPU batch fitting that image budget. Ratios are sampling
-probabilities, not a concatenated dataset's size fractions.
-Changing GPU count changes the effective batch; it is not an equivalent run.
+## Ordered-Vertex Refiner
 
-`RESUME=.../checkpoint.pt` restores model, optimizer, scheduler, scaler, and
-step and requires identical model structure. `WARM_START=...` restores model
-weights with completeness/convention checks and starts a new optimizer run.
-Never use both. Choose a fresh `project.output_root` for new ablations.
-Checkpoints use temporary-file replacement to reduce partial-write risk.
+Use `configs/reconstruction_refiner_validated.yaml`. Freeze VGGT including
+LoRA, DPT memory, GGC, camera head, and hand head. Train only the Refiner for
+12,000 optimizer steps, starting a new optimizer/scheduler/scaler.
 
-New runs seed Python, NumPy, PyTorch, CUDA, and DataLoader workers. Strict
-deterministic algorithms are opt-in (`training.deterministic: true`), may be
-unsupported for some CUDA operators, and can be slower. RNG states and worker
-prefetch queues are not restored exactly; a resumed run is **not guaranteed
-bitwise identical** to uninterrupted training. Historical runs did not
-necessarily use this expanded seeding policy.
+- Feature layers `[2, 4, 8, 9]`, scales `[37, 74, 148]`.
+- Dense sampling at 778 projected MANO vertices.
+- Layer-scale sigmoid gates and **confidence-only** view aggregation.
+- `OrderedVertexResidualHead`: ordered `[B, 778, 128]` vertex features,
+  bottleneck dimension 16, no global mean/max pooling head.
+- Additive 6D pose, shape, and wrist/root residuals; no camera residual.
 
-## Smoke and Tests
+| Setting | Value |
+|---|---|
+| AdamW LR / minimum LR | `5e-5` / `1e-7` |
+| Warmup | 500 steps, followed by cosine decay |
+| AdamW betas / weight decay | `(0.9, 0.95)` / `0.01` |
+| Gradient clipping | `1.0` |
+| Image budget / GPU | 16 |
+| Gradient accumulation | 4 |
+| Precision | bf16 autocast |
+| Save interval | 1,000 steps |
+
+Refined geometry uses the same principal weights as Coarse. Camera loss is
+`0` and intermediate Coarse hand supervision is disabled. Direct root UV and
+log-depth weights are `0.05` and `0.1`; pose, shape, and root residual
+regularization weights are each `0.001`. MANO parameter weights remain
+`0.001 / 0.001 / 0.0005`.
+
+Example single-GPU launch on the archived final Coarse checkpoint:
+
+```bash
+CONFIG=configs/reconstruction_refiner_validated.yaml GPUS=0 \
+WARM_START=checkpoints/coarse_final/checkpoint.pt \
+  bash scripts/train_reconstruction.sh
+```
+
+For the new Coarse run above, use
+`WARM_START=outputs/coarse_validated/checkpoints/checkpoint.pt` instead.
+The output is `outputs/refiner_validated/`. `refiner.*` is explicitly excluded
+from warm-start so an accidentally supplied Coarse+Refiner checkpoint cannot
+silently initialize the new Refiner from an already trained head.
+
+## Sampling, Resume, and Verification
+
+Both stages sample datasets with probabilities DexYCB `0.35`, HO3D `0.35`,
+OakInk `0.30`. A dataset is sampled first, then a legal number of views:
+DexYCB `[2,3,4,5,6,8]`, HO3D `[2,3,4,5]`, OakInk `[2,3,4]`.
+The dynamic batch fits the image budget; ratios are sampling probabilities,
+not dataset-size fractions. Training randomly selects and orders views;
+evaluation uses deterministic fixed-view protocols.
+
+The GPU assignments above are launch examples, not evidence of an unchanged
+historical world size across restarts. Changing GPU count changes effective
+batch size when image budget and accumulation are unchanged.
+
+`RESUME=.../checkpoint.pt` restores training state and step for the same run.
+`WARM_START=...` loads model weights for a new run. Never use both. Use a fresh
+`project.output_root` and TensorBoard path for new experiments. A public
+`model.safetensors` is sufficient for full inference, but has no optimizer
+state and cannot provide an exact training resume.
 
 ```bash
 python -m unittest discover -s tests -v
 CUDA_VISIBLE_DEVICES=0 python -m gear_hand.reconstruction.train \
-  --config configs/reconstruction_refiner.yaml --smoke \
-  --warm-start outputs/reconstruction_coarse/checkpoints/checkpoint.pt
-CUDA_VISIBLE_DEVICES=0 python -m gear_hand.geometry_retargeting.train \
-  --config configs/geometry_retargeting_virtualcrop.yaml --smoke-forward-backward
+  --config configs/reconstruction_refiner_validated.yaml --smoke \
+  --warm-start checkpoints/coarse_final/checkpoint.pt
 ```
 
-Smoke commands use real configured data/assets and do not save model weights.
-They run optimizer updates on an isolated in-memory model, not the source checkpoint.
+Smoke uses real data/assets and an isolated in-memory model; it does not
+overwrite the input checkpoint. Launchers detach with `nohup` and report a
+PID/log path. Check gradient-scope diagnostics before leaving a new run running.
+
+New runs seed Python, NumPy, PyTorch, CUDA, and DataLoader workers. Strict
+deterministic algorithms are opt-in and may be slower or unsupported. RNG
+states and worker prefetch queues are not restored exactly; resumed runs are
+not guaranteed bitwise identical to uninterrupted runs.

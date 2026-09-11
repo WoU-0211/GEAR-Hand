@@ -1,0 +1,12 @@
+# Final confidence-only Ordered-Vertex Refiner recipe (12k steps).
+# Requires WARM_START pointing to a complete Coarse training checkpoint.
+extends: reconstruction_refiner_released_coarse.yaml
+project:
+  output_root: outputs/refiner_validated
+model:
+  official_checkpoint_path: null
+checkpoint:
+  # A new Refiner starts from scratch even if the input also has Refiner tensors.
+  warm_start_exclude_prefixes: [refiner.]
+logging:
+  tensorboard_dir: outputs/refiner_validated/tensorboard

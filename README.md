@@ -113,6 +113,18 @@ bash scripts/evaluate.sh
 Set `PROTOCOL` to `dexycb`, `ho3d`, or `oakink` and evaluate each dataset
 separately.
 
+The same evaluator accepts a **trusted complete training checkpoint** by setting
+`CHECKPOINT=path/to/checkpoint.pt`. It loads VGGT, LoRA, Coarse, and Refiner model
+state, not just the Refiner weights. Supported PyTorch container keys are
+`model`, `model_state`, and `state_dict`; legacy Refiner names are migrated
+without changing tensor values. The config must match the checkpoint's model
+structure and MANO convention. A Coarse-only checkpoint needs a Coarse-only
+config, not the default Coarse+Refiner evaluation config.
+
+The full Safetensors release additionally checks that all non-MANO model
+tensors are present. Neither format's evaluation uses or updates optimizer,
+scheduler, or scaler state.
+
 The evaluator reports RR-MPJPE, RR-MPVPE, PA-MPJPE, PA-MPVPE, PCK AUC, and
 diagnostic absolute and crop-space 2D errors. Predicted and target 21-joint
 sets are both derived from MANO vertices using the same regressor and fingertip
@@ -120,11 +132,22 @@ convention.
 
 ## Training
 
-This release includes the online data preparation, geometry retargeting,
-Coarse training, Refiner-only training, evaluation, and learned-weight export.
-The provided **engineering recipes are not a reconstruction of the complete
-historical warm-start chain** of the released model. Keep this distinction when
-reporting results. See [training and provenance](docs/training.md).
+The documented training workflow uses the **two final stages validated by the
+released model**: joint Coarse finetuning on DexYCB/HO3D/OakInk, then frozen-Coarse
+Ordered-Vertex Refiner training. It is not a from-scratch reproduction of the
+earlier geometry retargeting and Coarse warm-start history.
+
+| Stage | Config | Steps | Trainable components |
+|---|---|---:|---|
+| Coarse | `configs/reconstruction_coarse_validated.yaml` | 30,000 | Aggregator LoRA, DPT memory, GGC, camera and hand heads |
+| Refiner | `configs/reconstruction_refiner_validated.yaml` | 12,000 | Three-scale sampling pyramid, gates, view confidence, Ordered-Vertex residual head |
+
+The Coarse recipe requires the historical **Tiny-MANO Coarse initializer**;
+the Refiner recipe requires the complete final Coarse checkpoint. Neither is
+equivalent to initializing Coarse directly from geometry-only LoRA. See
+[training commands, hyperparameters, and checkpoint provenance](docs/training.md).
+Geometry-retargeting and other engineering recipes remain in the source tree,
+but are not additional steps in this documented workflow.
 
 | Module | Implementation |
 |---|---|
@@ -141,8 +164,8 @@ writes to a separate output directory; no datasets or trained models are in Git.
 
 ## Released Results
 
-These are **archived full-evaluation results**, not results obtained by
-retraining the new engineering recipe. Units below are millimeters.
+These are **archived full-evaluation results**, not a new retraining with the
+packaged code. Units below are millimeters.
 
 | Dataset | Views | Samples | RR-MPJPE | RR-MPVPE | PA-MPJPE | PA-MPVPE |
 |---|---:|---:|---:|---:|---:|---:|
@@ -152,8 +175,8 @@ retraining the new engineering recipe. Units below are millimeters.
 
 The learned components contain 18,874,368 LoRA, 68,153,132 Coarse, and
 9,917,193 Refiner parameters (96,944,693 total). These are not all trained
-simultaneously in Refiner-only training. Official frozen VGGT and MANO
-assets are additional external model dependencies.
+simultaneously in Refiner-only training. Frozen VGGT weights are included in
+the complete release; licensed MANO assets must be obtained separately.
 
 See [release validation](docs/release_validation.md) for the tested environment,
 checkpoint identity, and the scope of numerical compatibility checks.
