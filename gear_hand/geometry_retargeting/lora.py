@@ -103,15 +103,22 @@ def lora_state_dict(model: nn.Module) -> dict[str, torch.Tensor]:
 
 def load_lora_state_dict(model: nn.Module, state_dict: dict[str, torch.Tensor], strict: bool = True) -> None:
     current = model.state_dict()
-    missing = []
+    expected = {k for k in current if k.endswith((".lora_A", ".lora_B"))}
+    matched = {}
     for name, value in state_dict.items():
-        if name not in current:
-            if strict:
-                missing.append(name)
+        name = name.removeprefix("module.").removeprefix("vggt.")
+        if not name.endswith((".lora_A", ".lora_B")):
             continue
-        current[name].copy_(value.to(dtype=current[name].dtype))
-    if missing:
-        raise KeyError(f"LoRA checkpoint has unexpected keys: {missing[:8]}")
+        if name not in expected or not isinstance(value, torch.Tensor):
+            raise KeyError(f"Unexpected LoRA tensor: {name}")
+        if value.shape != current[name].shape:
+            raise ValueError(f"LoRA shape mismatch for {name}: {value.shape} vs {current[name].shape}")
+        matched[name] = value
+    if not matched or (strict and expected.difference(matched)):
+        raise KeyError(f"Incomplete LoRA checkpoint; missing: {sorted(expected.difference(matched))[:8]}")
+    with torch.no_grad():
+        for name, value in matched.items():
+            current[name].copy_(value)
 
 
 def count_parameters(model: nn.Module) -> tuple[int, int]:

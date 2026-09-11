@@ -1,9 +1,9 @@
 einops
 chumpy
 huggingface-hub
-manotorch
-numpy<2
-opencv-python
+manotorch @ git+https://github.com/lixiny/manotorch.git
+numpy>=1.23.5,<2
+opencv-python<4.12
 pillow
 pyyaml
 safetensors
@@ -11,3 +11,4 @@ scipy
 torch
 torchvision
 tqdm
+tensorboard

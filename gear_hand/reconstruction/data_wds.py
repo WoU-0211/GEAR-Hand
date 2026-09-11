@@ -71,8 +71,8 @@ def _get_cached_member(tf: tarfile.TarFile, member_name: str) -> tarfile.TarInfo
 
 
 def load_yaml_config(path: str | Path) -> dict[str, Any]:
-    with Path(path).open("r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    from gear_hand.config import load_config
+    return load_config(path)
 
 
 def _load_label_from_tar(tf: tarfile.TarFile, key: str) -> dict[str, Any]:

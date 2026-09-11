@@ -167,9 +167,9 @@ class GEARHandModel(nn.Module):
                 target_modules=tuple(model_cfg.get("lora_modules", ["qkv", "proj"])),
             )
         if lora_ckpt:
-            state = torch.load(lora_ckpt, map_location="cpu")
-            lora_state = state.get("lora", state.get("state_dict", state)) if isinstance(state, dict) else state
-            load_lora_state_dict(self.vggt, lora_state, strict=False)
+            state = torch.load(lora_ckpt, map_location="cpu", weights_only=False)
+            lora_state = state.get("lora", state.get("model", state.get("state_dict", state))) if isinstance(state, dict) else state
+            load_lora_state_dict(self.vggt, lora_state, strict=True)
         for p in self.vggt.parameters():
             p.requires_grad_(False)
         self.train_lora = train_lora_cfg
@@ -317,17 +317,8 @@ class GEARHandModel(nn.Module):
 
     @staticmethod
     def _load_checkpoint(model: nn.Module, path: str | Path) -> None:
-        ckpt = torch.load(path, map_location="cpu")
-        if isinstance(ckpt, dict) and "model" in ckpt:
-            state = ckpt["model"]
-        elif isinstance(ckpt, dict) and "state_dict" in ckpt:
-            state = ckpt["state_dict"]
-        elif isinstance(ckpt, dict):
-            state = ckpt
-        else:
-            raise TypeError(f"Unsupported checkpoint type {type(ckpt)!r}")
-        state = {k[7:] if k.startswith("module.") else k: v for k, v in state.items()}
-        model.load_state_dict(state, strict=False)
+        from gear_hand.checkpoint import load_vggt_base
+        load_vggt_base(model, path)
 
     def _backbone(self, images: torch.Tensor) -> dict[str, torch.Tensor | list[torch.Tensor] | int]:
         if self.train_lora:

@@ -8,7 +8,8 @@ image:
   bbox_expand: 1.0
 
 model:
-  official_checkpoint_path: checkpoints/vggt.pt
+  # The complete model.safetensors already includes the VGGT base.
+  official_checkpoint_path: null
   lora_checkpoint: null
   init_lora: true
   lora_rank: 64
@@ -74,9 +75,9 @@ mano:
 data:
   datasets: [dexycb, ho3d, oakink]
   roots:
-    dexycb_mv: /path/to/POEM-v2/dataset_tars/DexYCB_mv
-    ho3d_mv_test: /path/to/POEM-v2/dataset_tars/HO3D_mv_test
-    oakink_mv: /path/to/POEM-v2/dataset_tars/Oakink_mv
+    dexycb_mv: data/POEM-v2/dataset_tars/DexYCB_mv
+    ho3d_mv_test: data/POEM-v2/dataset_tars/HO3D_mv_test
+    oakink_mv: data/POEM-v2/dataset_tars/Oakink_mv
   max_samples: 0
 
 eval:

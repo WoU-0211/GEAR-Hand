@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+import json
 
 import torch
 
@@ -43,6 +44,8 @@ def migrate_legacy_state_dict(state: Mapping[str, Any]) -> dict[str, torch.Tenso
         key = raw_key[7:] if raw_key.startswith("module.") else raw_key
         for old, new in _LEGACY_KEY_RENAMES:
             key = key.replace(old, new)
+        if key in migrated:
+            raise ValueError(f"Checkpoint key migration collision: {raw_key!r} -> {key!r}")
         migrated[key] = value
     return migrated
 
@@ -105,6 +108,8 @@ def load_release_state_dict(path: str | Path) -> tuple[dict[str, torch.Tensor], 
     """
     release_path = Path(path).expanduser()
     weights_dir = _resolve_release_weights_dir(release_path)
+    manifest_path = weights_dir.parent / "weights_manifest.json"
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
     merged: dict[str, torch.Tensor] = {}
     component_counts: dict[str, int] = {}
 
@@ -121,7 +126,8 @@ def load_release_state_dict(path: str | Path) -> tuple[dict[str, torch.Tensor], 
 
     return merged, {
         "format": "gear_hand_release_safetensors",
-        "step": -1,
+        "step": int(manifest.get("training_step", -1)),
+        "mano_flat_hand_mean": manifest.get("mano_flat_hand_mean"),
         "weights_dir": str(weights_dir.resolve()),
         "component_tensor_counts": component_counts,
     }
@@ -131,23 +137,74 @@ def load_checkpoint_state(path: str | Path) -> tuple[dict[str, torch.Tensor], di
     """Load either public Safetensors weights or a trusted training checkpoint."""
     checkpoint_path = Path(path).expanduser()
     if checkpoint_path.is_dir():
-        return load_release_state_dict(checkpoint_path)
+        full_path = checkpoint_path / "model.safetensors"
+        if full_path.is_file():
+            return load_checkpoint_state(full_path)
+        return load_release_state_dict(checkpoint_path)  # legacy component release
     if checkpoint_path.suffix.lower() == ".safetensors":
-        raise ValueError(
-            "A single Safetensors file is not a complete GEAR-Hand model. "
-            "Pass the release root or weights/ directory so final_lora, "
-            "coarse_decoder, and refiner load together."
-        )
+        if checkpoint_path.name != "model.safetensors":
+            raise ValueError("Pass the complete model.safetensors file, not a legacy component.")
+        manifest_path = checkpoint_path.parent / "weights_manifest.json"
+        manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+        if manifest.get("release_format") != "single_complete_model":
+            raise ValueError("Complete model release requires its weights_manifest.json")
+        state = _load_safetensors(checkpoint_path)
+        return state, {
+            "format": "gear_hand_full_safetensors",
+            "step": int(manifest.get("training_step", -1)),
+            "mano_flat_hand_mean": manifest.get("mano_flat_hand_mean"),
+        }
     if not checkpoint_path.is_file():
         raise FileNotFoundError(f"Checkpoint does not exist: {checkpoint_path}")
 
     # PyTorch checkpoints use pickle and must only be loaded from trusted
     # sources. Public distribution uses the non-executable Safetensors format.
-    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     return extract_model_state(checkpoint), {
         "format": "pytorch_training_checkpoint",
         "step": int(checkpoint.get("step", -1)) if isinstance(checkpoint, Mapping) else -1,
     }
+
+
+def validate_mano_release_contract(model: torch.nn.Module, metadata: Mapping[str, Any]) -> None:
+    """Safetensors exclude licensed MANO buffers; check their reconstruction contract."""
+    expected = metadata.get("mano_flat_hand_mean")
+    if expected is None:
+        return
+    actual = bool(model.mano.flat_hand_mean)
+    if actual != bool(expected):
+        raise ValueError(
+            f"Released weights require mano.flat_hand_mean={expected}, got {actual}. "
+            "Use the evaluation config supplied with this release."
+        )
+
+
+def load_vggt_base(model: torch.nn.Module, path: str | Path) -> None:
+    """Load an official VGGT checkpoint or an archived unmerged base extraction.
+
+    Archives extracted *after* LoRA injection can retain qkv.base/proj.base
+    names even though their values are base weights. Normalize names before
+    injection and reject missing base tensors instead of silently using random
+    attention projections. LoRA A/B are loaded separately.
+    """
+    raw = torch.load(path, map_location="cpu", weights_only=False)
+    source = extract_model_state(raw)
+    normalized = {}
+    for key, value in source.items():
+        if key.endswith((".lora_A", ".lora_B")):
+            continue
+        key = key.removeprefix("vggt.")
+        key = key.replace(".qkv.base.", ".qkv.").replace(".proj.base.", ".proj.")
+        if key in normalized:
+            raise ValueError(f"VGGT base key collision: {key}")
+        normalized[key] = value
+    current = model.state_dict()
+    missing = sorted(set(current).difference(normalized))
+    mismatched = [k for k in current.keys() & normalized.keys() if current[k].shape != normalized[k].shape]
+    if missing or mismatched:
+        raise ValueError(f"Incompatible VGGT base: missing={missing[:8]}, shape_mismatch={mismatched[:8]}")
+    # A checkpoint with tracking weights can initialize a model with tracking disabled.
+    model.load_state_dict({k: normalized[k] for k in current}, strict=True)
 
 
 def validate_inference_state_for_model(

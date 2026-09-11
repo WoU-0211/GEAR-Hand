@@ -1,0 +1,27 @@
+# Engineering recipe, NOT the complete training history of the released weights.
+# This initializes the downstream decoder from scratch on retargeted features.
+extends: reconstruction_coarse.yaml
+project:
+  output_root: outputs/reconstruction_bootstrap
+model:
+  train_lora: false
+training:
+  trainable_scope: decoder
+  max_steps: 50000
+  max_images_per_gpu: 20
+loss:
+  global_orient: 0.02
+  hand_pose: 0.02
+  betas: 0.005
+  camera_schedule:
+    enabled: false
+optimizer:
+  lr: 5.0e-5
+  warmup_steps: 2000
+  param_groups:
+    memory: 5.0e-5
+    decoder: 5.0e-5
+    camera_head: 5.0e-5
+    hand_head: 5.0e-5
+logging:
+  tensorboard_dir: outputs/reconstruction_bootstrap/tensorboard

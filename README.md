@@ -10,7 +10,7 @@ GEAR-Hand reconstructs a MANO hand from uncalibrated multi-view hand crops.
 
 ## Installation
 
-Python 3.10 or newer is recommended. Install a PyTorch and torchvision build
+Python 3.10 is recommended for the tested MANO/chumpy stack. Install a PyTorch and torchvision build
 that matches your CUDA environment, then install GEAR-Hand:
 
 ```bash
@@ -19,8 +19,14 @@ cd GEAR-Hand
 pip install -e .
 ```
 
-The official VGGT checkpoint and licensed MANO assets are not included in this
-repository. Their locations are configured in `configs/evaluation.yaml`.
+Licensed MANO assets are not included. The full inference checkpoint already
+contains VGGT, LoRA, Coarse, and Refiner weights. Fresh geometry retargeting
+still requires the separately obtained official VGGT initializer.
+
+Training additionally requires TensorBoard. The package installs manotorch
+from its official Git repository. CUDA/PyTorch builds should be selected for
+your GPU rather than copied from a different machine. See
+[data preparation](docs/data.md) and [training recipes](docs/training.md).
 
 ## Dataset
 
@@ -65,9 +71,10 @@ place the licensed model files under:
 assets/mano_v1_2/
 ```
 
-The released checkpoint uses the MANO learned mean-pose convention
+The released checkpoint's actual saved MANO buffer uses the learned mean-pose convention
 (`flat_hand_mean: false`). A different MANO mean-pose convention is not
-compatible with the released parameter heads.
+compatible with the released parameter heads. Historical YAML metadata alone
+is not sufficient to determine this: see [the compatibility note](docs/training.md#mano-compatibility).
 
 ### GEAR-Hand weights
 
@@ -78,20 +85,22 @@ Download the inference release from
 hf download hapichick/GEAR-Hand --local-dir checkpoints/gear_hand
 ```
 
-The release directory contains:
+The release directory contains a **single complete model file**, not shards:
 
 | File | Contents |
 |---|---|
-| `weights/final_lora.safetensors` | final VGGT aggregator LoRA |
-| `weights/coarse_decoder.safetensors` | Coarse decoder and prediction heads |
-| `weights/refiner.safetensors` | mesh-aligned Refiner |
+| `model.safetensors` | VGGT base + final LoRA + Coarse + Ordered-Vertex Refiner |
+| `weights_manifest.json` | checkpoint identity, parameter counts, MANO convention |
+| `checksums.sha256` | SHA-256 integrity check |
 
-Pass the release directory to the evaluator. The three Safetensors files are
-validated and merged in memory by `gear_hand.checkpoint`.
+Pass the release directory or `model.safetensors` to the evaluator.
+`gear_hand.checkpoint` validates model completeness and the MANO convention.
+The single weight file includes frozen VGGT tensors but excludes licensed
+MANO buffers and optimizer/scheduler/scaler state.
 
 ## Evaluation
 
-Set the VGGT, MANO, and dataset paths in `configs/evaluation.yaml`, then run:
+Set the MANO and dataset paths in `configs/evaluation.yaml`, then run:
 
 ```bash
 GPU=0 \
@@ -111,14 +120,49 @@ convention.
 
 ## Training
 
-Training code and complete training recipes will be released after paper
-acceptance.
+This release includes the online data preparation, geometry retargeting,
+Coarse training, Refiner-only training, evaluation, and learned-weight export.
+The provided **engineering recipes are not a reconstruction of the complete
+historical warm-start chain** of the released model. Keep this distinction when
+reporting results. See [training and provenance](docs/training.md).
+
+| Module | Implementation |
+|---|---|
+| Centered virtual camera crop, depth/point targets | `gear_hand/geometry_retargeting/` |
+| Multiview WDS sampling and first-view supervision | `gear_hand/reconstruction/data_wds.py` |
+| DPT-style memory and structured Coarse decoder | `dpt_memory.py`, `model.py` |
+| Mesh sampling, layer-scale gates, view confidence | `refiner.py` |
+| Ordered-vertex residual MANO parameter head | `OrderedVertexResidualHead` in `refiner.py` |
+| Checkpoint migration, strict loading, export | `gear_hand/checkpoint.py`, `gear_hand/export.py` |
+
+New config inheritance uses `extends` relative to the config file. Dataset and
+asset paths are resolved from the repository working directory. Each stage
+writes to a separate output directory; no datasets or trained models are in Git.
+
+## Released Results
+
+These are **archived full-evaluation results**, not results obtained by
+retraining the new engineering recipe. Units below are millimeters.
+
+| Dataset | Views | Samples | RR-MPJPE | RR-MPVPE | PA-MPJPE | PA-MPVPE |
+|---|---:|---:|---:|---:|---:|---:|
+| DexYCB | 8 | 4,951 | 6.9162 | 6.8341 | 3.9598 | 3.8723 |
+| HO3D | 5 | 2,706 | 10.7728 | 10.7126 | 4.9600 | 5.3966 |
+| OakInk | 4 | 21,352 | 8.8118 | 8.8522 | 4.6464 | 4.7933 |
+
+The learned components contain 18,874,368 LoRA, 68,153,132 Coarse, and
+9,917,193 Refiner parameters (96,944,693 total). These are not all trained
+simultaneously in Refiner-only training. Official frozen VGGT and MANO
+assets are additional external model dependencies.
+
+See [release validation](docs/release_validation.md) for the tested environment,
+checkpoint identity, and the scope of numerical compatibility checks.
 
 ## License
 
-Original GEAR-Hand code and released model weights are licensed under
+Original GEAR-Hand code and our learned additions are licensed under
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/legalcode.en).
-The bundled `vggt/` code remains under the separate VGGT License, reproduced in
+The bundled `vggt/` code and VGGT weights in the full model remain subject to the separate VGGT License, reproduced in
 `third_party_licenses/VGGT-LICENSE.txt`. See `NOTICE.md` for license scope and
 third-party asset exclusions.
 

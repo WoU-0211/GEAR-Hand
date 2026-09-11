@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -14,9 +14,9 @@ dependencies = [
   "einops",
   "chumpy",
   "huggingface-hub",
-  "numpy<2",
-  "manotorch",
-  "opencv-python",
+  "numpy>=1.23.5,<2",
+  "manotorch @ git+https://github.com/lixiny/manotorch.git",
+  "opencv-python<4.12",
   "pillow",
   "pyyaml",
   "safetensors",
@@ -24,6 +24,7 @@ dependencies = [
   "torch",
   "torchvision",
   "tqdm",
+  "tensorboard",
 ]
 
 [tool.setuptools.packages.find]

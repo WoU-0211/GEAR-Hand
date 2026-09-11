@@ -16,3 +16,11 @@ outputs/
 .idea/
 .vscode/
 wandb/
+.DS_Store
+._*
+*.pt
+*.pth
+*.safetensors
+*.pkl
+.env
+.venv/

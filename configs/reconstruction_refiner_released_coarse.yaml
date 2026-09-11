@@ -1,0 +1,9 @@
+# Match the actual saved MANO buffer in the released Coarse checkpoint.
+# This affects model inference convention, not the mesh-derived geometry GT.
+extends: reconstruction_refiner.yaml
+project:
+  output_root: outputs/refiner_released_coarse
+mano:
+  flat_hand_mean: false
+logging:
+  tensorboard_dir: outputs/refiner_released_coarse/tensorboard

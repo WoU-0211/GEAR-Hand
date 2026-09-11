@@ -10,7 +10,7 @@ from typing import Any
 import torch
 from torch.utils.data import DataLoader
 
-from gear_hand.checkpoint import load_checkpoint_state, validate_inference_state_for_model
+from gear_hand.checkpoint import load_checkpoint_state, validate_inference_state_for_model, validate_mano_release_contract
 from gear_hand.reconstruction.data_wds import POEMHandCropDataset, load_yaml_config, poem_hand_collate
 from gear_hand.reconstruction.metrics import EvalAccumulator
 from gear_hand.reconstruction.model import GEARHandModel
@@ -40,10 +40,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--device", default=None, help="Defaults to cuda if available, otherwise cpu.")
     parser.add_argument("--max-samples", type=int, default=0)
     parser.add_argument("--split", default=None, help="Default: test for HO3D, DexYCB and OakInk.")
-    parser.add_argument("--batch-size", type=int, default=4)
-    parser.add_argument("--ho3d-batch-size", type=int, default=8, help="Override --batch-size for HO3D.")
-    parser.add_argument("--dexycb-batch-size", type=int, default=6, help="Override --batch-size for DexYCB.")
-    parser.add_argument("--oakink-batch-size", type=int, default=4, help="Override --batch-size for OakInk.")
+    parser.add_argument("--batch-size", type=int, default=1)
+    parser.add_argument("--ho3d-batch-size", type=int, default=-1, help="Override --batch-size for HO3D.")
+    parser.add_argument("--dexycb-batch-size", type=int, default=-1, help="Override --batch-size for DexYCB.")
+    parser.add_argument("--oakink-batch-size", type=int, default=-1, help="Override --batch-size for OakInk.")
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument("--ho3d-num-workers", type=int, default=-1, help="Override --num-workers for HO3D.")
     parser.add_argument("--dexycb-num-workers", type=int, default=-1, help="Override --num-workers for DexYCB.")
@@ -69,7 +69,12 @@ def move_to_device(batch: dict[str, Any], device: torch.device) -> dict[str, Any
 def load_checkpoint(model: GEARHandModel, checkpoint_path: str | Path, device: torch.device) -> dict[str, Any]:
     checkpoint_path = Path(checkpoint_path)
     state, checkpoint_info = load_checkpoint_state(checkpoint_path)
+    validate_mano_release_contract(model, checkpoint_info)
     validate_inference_state_for_model(model, state)
+    if checkpoint_info["format"] == "gear_hand_full_safetensors":
+        missing = sorted(k for k in model.state_dict() if not k.startswith("mano.") and k not in state)
+        if missing:
+            raise RuntimeError(f"Incomplete full-model release: {missing[:8]}")
     incompatible = model.load_state_dict(state, strict=False)
     # These tensors may come from the separately downloaded official VGGT
     # checkpoint and MANO assets before GEAR-Hand learned tensors load.
@@ -233,9 +238,9 @@ def evaluate_protocol(
             batch = move_to_device(batch_cpu, device)
             with torch.autocast(device_type="cuda", enabled=amp and device.type == "cuda", dtype=dtype):
                 out = model(batch)
-            gt_joints = out.get("target_joints_3d_mesh", batch["target_joints_3d"]) if use_mesh_joint_target else batch["target_joints_3d"]
+            gt_joints = out["target_joints_3d_mesh"] if use_mesh_joint_target else batch["target_joints_3d"]
             metric_batch = batch
-            if use_mesh_joint2d_target and "target_joints_2d_mesh" in out:
+            if use_mesh_joint2d_target:
                 metric_batch = dict(batch)
                 metric_batch["target_joints_2d_raw"] = batch["target_joints_2d"]
                 metric_batch["target_joints_2d"] = out["target_joints_2d_mesh"]

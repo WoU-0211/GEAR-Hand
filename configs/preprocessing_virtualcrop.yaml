@@ -3,11 +3,11 @@ project:
   output_root: outputs/preprocessing
 
 paths:
-  dexycb_root: /path/to/DexYCB
-  ho3d_root: /path/to/HO3D_v3
-  hggt_synthetic_root: /path/to/HGGT-synthetic-data
-  poem_v2_root: /path/to/POEM-v2
-  poem_v2_tars: /path/to/POEM-v2/dataset_tars
+  dexycb_root: data/raw/DexYCB
+  ho3d_root: data/raw/HO3D_v3
+  hggt_synthetic_root: data/raw/HGGT-synthetic-data
+  poem_v2_root: data/POEM-v2
+  poem_v2_tars: data/POEM-v2/dataset_tars
 
 preprocess:
   crop_mode: virtual_camera

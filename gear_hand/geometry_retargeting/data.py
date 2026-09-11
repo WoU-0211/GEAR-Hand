@@ -23,8 +23,8 @@ class SampleSpec:
 
 
 def load_yaml_config(path: str | Path) -> dict[str, Any]:
-    with Path(path).open("r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    from gear_hand.config import load_config
+    return load_config(path)
 
 
 def build_adapters(cfg: dict[str, Any]) -> dict[str, Any]:
