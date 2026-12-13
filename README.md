@@ -42,13 +42,14 @@ See the [training guide](docs/training.md) for GPU selection, checkpoints, and e
 
 ## Results
 
-[Released checkpoint](docs/release_validation.md), fixed views. Errors are in millimeters (lower is better).
+Full test sets, all views, released checkpoint. Errors are in millimeters (lower is better).
+RR uses the wrist as the origin. PA fits separate Procrustes alignments for joints and vertices.
 
-| Dataset | Views | RR-MPJPE | RR-MPVPE | PA-MPJPE | PA-MPVPE |
-|---|---:|---:|---:|---:|---:|
-| DexYCB | 8 | 6.92 | 6.83 | 3.96 | 3.87 |
-| HO3D | 5 | 10.77 | 10.71 | 4.96 | 5.40 |
-| OakInk | 4 | 8.81 | 8.85 | 4.65 | 4.79 |
+| Dataset | Samples | Views | RR-MPJPE | RR-MPVPE | PA-MPJPE | PA-MPVPE |
+|---|---:|---:|---:|---:|---:|---:|
+| DexYCB | 4,951 | 8 | 6.92 | 6.83 | 3.96 | 3.87 |
+| HO3D | 2,706 | 5 | 10.77 | 10.71 | 4.96 | 5.40 |
+| OakInk | 21,352 | 4 | 8.81 | 8.85 | 4.65 | 4.79 |
 
 ## License
 

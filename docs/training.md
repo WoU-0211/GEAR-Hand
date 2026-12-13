@@ -56,4 +56,4 @@ OUTPUT_DIR=outputs/eval/trained bash scripts/evaluate.sh
 
 For the [released model](https://huggingface.co/hapichick/GEAR-Hand), use
 [evaluation.yaml](../configs/evaluation.yaml) with `flat_hand_mean: false`.
-See the [inference settings](release_validation.md) for the test protocols.
+See the [full test results](../README.md#results) for the sample and view counts.
