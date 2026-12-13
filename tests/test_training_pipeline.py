@@ -26,9 +26,11 @@ def small_model():
 
 class TrainingPipelineTests(unittest.TestCase):
     def test_clean_stage_configs(self):
+        geometry = load_config(ROOT / "configs/geometry_retargeting_virtualcrop.yaml")
         a = load_config(ROOT / "configs/coarse_stage_a.yaml")
         b = load_config(ROOT / "configs/coarse_stage_b.yaml")
         r = load_config(ROOT / "configs/refiner.yaml")
+        self.assertEqual(geometry["training"]["max_steps"], 25000)
         self.assertEqual(a["training"]["max_steps"], 50000)
         self.assertFalse(a["model"]["train_lora"])
         self.assertEqual(set(a["optimizer"]["param_groups"].values()), {5e-5})

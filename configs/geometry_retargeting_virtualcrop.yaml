@@ -90,7 +90,7 @@ training:
   batch_size: 1
   num_workers: 0
   samples_per_epoch: 2048
-  max_steps: 50000
+  max_steps: 25000
 
 examples:
   output_dir: outputs/geometry_retargeting/examples
