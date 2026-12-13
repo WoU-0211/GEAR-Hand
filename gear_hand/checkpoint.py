@@ -126,7 +126,6 @@ def load_release_state_dict(path: str | Path) -> tuple[dict[str, torch.Tensor], 
 
     return merged, {
         "format": "gear_hand_release_safetensors",
-        "step": int(manifest.get("training_step", -1)),
         "mano_flat_hand_mean": manifest.get("mano_flat_hand_mean"),
         "weights_dir": str(weights_dir.resolve()),
         "component_tensor_counts": component_counts,
@@ -151,7 +150,6 @@ def load_checkpoint_state(path: str | Path) -> tuple[dict[str, torch.Tensor], di
         state = _load_safetensors(checkpoint_path)
         return state, {
             "format": "gear_hand_full_safetensors",
-            "step": int(manifest.get("training_step", -1)),
             "mano_flat_hand_mean": manifest.get("mano_flat_hand_mean"),
         }
     if not checkpoint_path.is_file():

@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-import io
-import json
 import pickle
-import tarfile
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 
 from .adapters import (
@@ -17,7 +13,6 @@ from .adapters import (
     _decode_ho3d_depth_m,
     _dex_extrinsics_cam_to_master,
     _dex_intrinsics,
-    _nearest_hggt_depth,
     _project_points,
     _read_dex_depth_m,
     _read_rgb,
@@ -278,183 +273,3 @@ class HO3DVirtualCropAdapter:
                 "crop_contract": "centered_virtual_camera",
             },
         }
-
-
-class HGGTSyntheticVirtualCropAdapter:
-    dataset_name = "hggt_synthetic"
-
-    def __init__(self, root: str | Path, crop_size: int = 518):
-        self.root = Path(root)
-        self.crop_size = int(crop_size)
-
-    def load_example(self, cfg: dict[str, Any]) -> dict[str, Any]:
-        if "tar_path" in cfg:
-            return self._load_tar_example(cfg)
-        seq_dir = self.root / cfg["scale"] / cfg["object_uuid"] / str(cfg["motion_id"]) / cfg["sequence"]
-        image_paths = sorted((seq_dir / "images").glob("*.png"))
-        intrinsics_path = seq_dir / "camera" / "intrinsics.txt"
-        extrinsics_dir = seq_dir / "camera" / "extrinsics"
-        has_depth = (seq_dir / "multi_depth_gt").exists()
-        if not image_paths or not intrinsics_path.exists() or not extrinsics_dir.exists():
-            raise ValueError(f"HGGT synthetic sample lacks RGB/camera files: {seq_dir}")
-        k0 = np.loadtxt(intrinsics_path).astype(np.float64)
-        views: list[CropView] = []
-        e_first_virtual = None
-        for img_path in image_paths:
-            view_id = img_path.stem
-            rgb = _read_rgb(img_path)
-            h, w = rgb.shape[:2]
-            depth = _nearest_hggt_depth(seq_dir / "multi_depth_gt" / f"{view_id}_multi_depth.npz") if has_depth else None
-            e_w2c = to_4x4(np.loadtxt(extrinsics_dir / f"{view_id}.txt"))
-            center = np.array([(w - 1) / 2.0, (h - 1) / 2.0], dtype=np.float32)
-            scale = float(max(h, w))
-            view, e_virtual = _make_virtual_view(
-                view_id,
-                rgb,
-                depth,
-                k0,
-                e_w2c,
-                center,
-                scale,
-                self.crop_size,
-                e_first_virtual,
-                "hggt_full_image_centered_virtual_camera",
-            )
-            if e_first_virtual is None:
-                e_first_virtual = e_virtual
-            views.append(view)
-        _finalize_virtual_views(views)
-        info = json.loads((seq_dir / "info.json").read_text()) if (seq_dir / "info.json").exists() else {}
-        return {
-            "dataset_name": self.dataset_name,
-            "scene_id": str(seq_dir.relative_to(self.root)),
-            "frame_id": cfg["sequence"],
-            "view_ids": [v.view_id for v in views],
-            "has_camera": True,
-            "has_depth": bool(has_depth),
-            "has_point": bool(has_depth),
-            "loss_masks": {"camera": True, "depth": bool(has_depth), "point": bool(has_depth)},
-            "views": views,
-            "metadata": {
-                "crop_contract": "centered_virtual_camera",
-                "bbox_source": "full synthetic image; original intrinsics are already centered",
-                "info_keys": sorted(info.keys()),
-            },
-        }
-
-    def _load_tar_example(self, cfg: dict[str, Any]) -> dict[str, Any]:
-        tar_path = Path(cfg["tar_path"])
-        prefix = str(cfg["sequence_prefix"]).strip("/")
-        scale = str(cfg.get("scale", tar_path.parent.name))
-        with tarfile.open(tar_path, "r") as tf:
-            names = set(tf.getnames())
-            image_names = sorted(n for n in names if n.startswith(prefix + "/images/") and n.endswith(".png"))
-            intrinsics_name = prefix + "/camera/intrinsics.txt"
-            extrinsics_prefix = prefix + "/camera/extrinsics/"
-            has_depth = any(n.startswith(prefix + "/multi_depth_gt/") and n.endswith("_multi_depth.npz") for n in names)
-            if not image_names or intrinsics_name not in names:
-                raise ValueError(f"HGGT synthetic tar sample lacks RGB/camera files: {tar_path}:{prefix}")
-            k0 = _loadtxt_from_tar(tf, intrinsics_name)
-            views: list[CropView] = []
-            e_first_virtual = None
-            for img_name in image_names:
-                view_id = Path(img_name).stem
-                rgb = _read_rgb_from_tar(tf, img_name)
-                h, w = rgb.shape[:2]
-                depth = None
-                if has_depth:
-                    depth_name = prefix + f"/multi_depth_gt/{view_id}_multi_depth.npz"
-                    if depth_name in names:
-                        depth = _nearest_hggt_depth_from_bytes(_read_member_bytes(tf, depth_name))
-                extr_name = extrinsics_prefix + f"{view_id}.txt"
-                if extr_name not in names:
-                    raise ValueError(f"HGGT synthetic tar sample missing extrinsic {extr_name}")
-                e_w2c = to_4x4(_loadtxt_from_tar(tf, extr_name))
-                center = np.array([(w - 1) / 2.0, (h - 1) / 2.0], dtype=np.float32)
-                scale_px = float(max(h, w))
-                view, e_virtual = _make_virtual_view(
-                    view_id,
-                    rgb,
-                    depth,
-                    k0,
-                    e_w2c,
-                    center,
-                    scale_px,
-                    self.crop_size,
-                    e_first_virtual,
-                    "hggt_tar_full_image_centered_virtual_camera",
-                )
-                if e_first_virtual is None:
-                    e_first_virtual = e_virtual
-                views.append(view)
-            _finalize_virtual_views(views)
-            info_name = prefix + "/info.json"
-            info = json.loads(_read_member_bytes(tf, info_name).decode("utf-8")) if info_name in names else {}
-        return {
-            "dataset_name": self.dataset_name,
-            "scene_id": f"{scale}/{prefix}",
-            "frame_id": Path(prefix).name,
-            "view_ids": [v.view_id for v in views],
-            "has_camera": True,
-            "has_depth": bool(has_depth),
-            "has_point": bool(has_depth),
-            "loss_masks": {"camera": True, "depth": bool(has_depth), "point": bool(has_depth)},
-            "views": views,
-            "metadata": {
-                "crop_contract": "centered_virtual_camera",
-                "bbox_source": "full synthetic image; original intrinsics are already centered",
-                "storage": "tar_shard",
-                "tar_path": str(tar_path),
-                "sequence_prefix": prefix,
-                "info_keys": sorted(info.keys()),
-            },
-        }
-
-
-def _read_member_bytes(tf: tarfile.TarFile, name: str) -> bytes:
-    f = tf.extractfile(name)
-    if f is None:
-        raise FileNotFoundError(name)
-    return f.read()
-
-
-def _loadtxt_from_tar(tf: tarfile.TarFile, name: str) -> np.ndarray:
-    return np.loadtxt(io.StringIO(_read_member_bytes(tf, name).decode("utf-8"))).astype(np.float64)
-
-
-def _read_rgb_from_tar(tf: tarfile.TarFile, name: str) -> np.ndarray:
-    data = np.frombuffer(_read_member_bytes(tf, name), dtype=np.uint8)
-    img = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
-    if img is None:
-        raise ValueError(f"Could not decode image member {name}")
-    if img.ndim == 2:
-        img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
-    elif img.shape[2] == 4:
-        img = cv2.cvtColor(img, cv2.COLOR_BGRA2RGB)
-    else:
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-    return img
-
-
-def _nearest_hggt_depth_from_bytes(data: bytes) -> np.ndarray:
-    z = np.load(io.BytesIO(data))
-    candidates: list[np.ndarray] = []
-    for depth_key, opacity_key in [("hand_depth", "hand_opacity"), ("object_depth", "object_opacity")]:
-        if depth_key not in z.files:
-            continue
-        depth = np.asarray(z[depth_key], dtype=np.float32)
-        opacity = np.asarray(z[opacity_key], dtype=np.float32) if opacity_key in z.files else depth > 0
-        if depth.ndim == 2:
-            depth = depth[None, ...]
-        elif depth.ndim == 3 and depth.shape[-1] <= 16:
-            depth = np.moveaxis(depth, -1, 0)
-        if opacity.ndim == 2:
-            opacity = opacity[None, ...]
-        elif opacity.ndim == 3 and opacity.shape[-1] <= 16:
-            opacity = np.moveaxis(opacity, -1, 0)
-        candidates.append(np.where((opacity > 0.5) & np.isfinite(depth) & (depth > 0), depth, np.inf))
-    if not candidates:
-        raise ValueError("No HGGT synthetic depth layers found")
-    nearest = np.min(np.concatenate(candidates, axis=0), axis=0)
-    nearest[~np.isfinite(nearest)] = 0.0
-    return nearest.astype(np.float32)

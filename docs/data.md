@@ -19,7 +19,6 @@ Keep the original shard and sample names. Directory capitalization matters:
 `Oakink_mv`, not `OakInk_mv`. Train/eval use their corresponding shard
 patterns; a missing test split is an error, never a train-split substitute.
 Update `data.roots` in the reconstruction/evaluation configs to these folders.
-User-local absolute paths are allowed; no author-specific paths are required.
 
 ## Geometry-First Retargeting Inputs
 
@@ -28,15 +27,19 @@ retargeting. Also prepare the original registered RGB-D/calibration data from
 [DexYCB](https://dex-ycb.github.io/) and
 [HO3D](https://github.com/shreyashampali/ho3d). Set `paths.dexycb_root`,
 `paths.ho3d_root`, and `paths.poem_v2_tars` in
-`configs/geometry_retargeting_virtualcrop.yaml`.
+`configs/geometry_retargeting_virtualcrop.yaml`. The default layout is:
+
+```text
+data/raw/DexYCB/extracted/{calibration,<subject>,...}
+data/raw/HO3D_v3/{train,calibration}
+data/POEM-v2/dataset_tars/{DexYCB_mv,HO3D_mv,HO3D_mv_test,Oakink_mv}
+```
 
 The indexing and depth readers are in `gear_hand/geometry_retargeting/data.py`
 and `adapters.py`. DexYCB reads aligned depth, calibrated intrinsics and
 extrinsics. HO3D reads its encoded depth, camMat, camera ordering, and
 multi-camera transforms. `virtual_adapters.py` uses the same virtual camera
-for RGB and supervision. The legacy affine helpers are retained only because
-the virtual adapters reuse their dataset readers; the supplied training
-configuration selects centered virtual-camera crop.
+for RGB and supervision. The training configuration selects centered virtual-camera crops.
 
 `virtual_camera_crop.py` implements a rotated virtual camera with principal
 point [259,259] for 518x518 inputs, and depth inverse warping.
@@ -68,8 +71,7 @@ Label visibility controls valid 2D supervision; predicted cameras are the
 model's projection inputs, never replaced by GT cameras at inference.
 
 For interpretation and inference compatibility of MANO mean pose, see
-[training notes](training.md#mano-compatibility). Do not infer a checkpoint's
-actual mean buffer solely from an archived YAML boolean.
+[training notes](training.md#mano-compatibility).
 
 ## Asset Placement
 

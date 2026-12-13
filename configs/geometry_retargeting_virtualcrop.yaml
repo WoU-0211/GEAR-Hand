@@ -1,4 +1,4 @@
-# Recommended two-dataset recipe, not the complete history of the released weights.
+# Geometry adaptation on DexYCB and HO3D.
 project:
   official_vggt_path: .
   official_checkpoint_path: checkpoints/vggt.pt
@@ -7,7 +7,6 @@ project:
 paths:
   dexycb_root: data/raw/DexYCB
   ho3d_root: data/raw/HO3D_v3
-  hggt_synthetic_root: data/raw/HGGT-synthetic-data
   poem_v2_root: data/POEM-v2
   poem_v2_tars: data/POEM-v2/dataset_tars
 
@@ -35,26 +34,21 @@ datasets:
   mix_ratio:
     dexycb: 0.5
     ho3d: 0.5
-    hggt_synthetic: 0.0
   dataset_weight:
     dexycb: 1.0
     ho3d: 1.0
-    hggt_synthetic: 0.5
   random_view_choices:
     dexycb: [2, 3, 4, 5, 6, 8]
     ho3d: [2, 3, 4, 5]
-    hggt_synthetic: [2, 3, 4, 5, 6, 8, 10]
   max_views:
     dexycb: 8
     ho3d: 5
-    hggt_synthetic: 10
   frame_stride:
     dexycb: 10
     ho3d: 5
   max_samples:
     dexycb: 0
     ho3d: 0
-    hggt_synthetic: 0
 
 lora:
   target: aggregator_attention

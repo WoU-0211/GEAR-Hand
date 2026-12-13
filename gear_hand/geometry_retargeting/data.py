@@ -12,8 +12,8 @@ import torch
 import yaml
 from torch.utils.data import Dataset
 
-from .adapters import DexYCBCropAdapter, HGGTSyntheticCropAdapter, HO3DCropAdapter
-from .virtual_adapters import DexYCBVirtualCropAdapter, HGGTSyntheticVirtualCropAdapter, HO3DVirtualCropAdapter
+from .adapters import DexYCBCropAdapter, HO3DCropAdapter
+from .virtual_adapters import DexYCBVirtualCropAdapter, HO3DVirtualCropAdapter
 
 
 @dataclass(frozen=True)
@@ -36,12 +36,10 @@ def build_adapters(cfg: dict[str, Any]) -> dict[str, Any]:
         return {
             "dexycb": DexYCBVirtualCropAdapter(paths["dexycb_root"], crop_size=crop_size),
             "ho3d": HO3DVirtualCropAdapter(paths["ho3d_root"], crop_size=crop_size),
-            "hggt_synthetic": HGGTSyntheticVirtualCropAdapter(paths["hggt_synthetic_root"], crop_size=crop_size),
         }
     return {
         "dexycb": DexYCBCropAdapter(paths["dexycb_root"], crop_size=crop_size, bbox_expand=expand),
         "ho3d": HO3DCropAdapter(paths["ho3d_root"], crop_size=crop_size, bbox_expand=expand),
-        "hggt_synthetic": HGGTSyntheticCropAdapter(paths["hggt_synthetic_root"], crop_size=crop_size),
     }
 
 
@@ -59,12 +57,10 @@ def build_sample_index(cfg: dict[str, Any], index_mode: str | None = None) -> di
         return {
             "dexycb": _index_dexycb_poem_tars(cfg) if enabled("dexycb") else [],
             "ho3d": _index_ho3d_poem_tars(cfg) if enabled("ho3d") else [],
-            "hggt_synthetic": _index_hggt(cfg) if enabled("hggt_synthetic") else [],
         }
     return {
         "dexycb": _index_dexycb(cfg) if enabled("dexycb") else [],
         "ho3d": _index_ho3d(cfg) if enabled("ho3d") else [],
-        "hggt_synthetic": _index_hggt(cfg) if enabled("hggt_synthetic") else [],
     }
 
 
@@ -82,26 +78,6 @@ def _poem_cache_path(cfg: dict[str, Any], dataset_name: str) -> Path:
 
 def _load_or_build_poem_index(cfg: dict[str, Any], dataset_name: str, builder) -> list[SampleSpec]:
     cache_path = _poem_cache_path(cfg, dataset_name)
-    if cache_path.exists():
-        with cache_path.open("rb") as f:
-            specs = pickle.load(f)
-        return _limit(specs, cfg, dataset_name)
-    specs = builder(cfg)
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    with cache_path.open("wb") as f:
-        pickle.dump(specs, f)
-    return _limit(specs, cfg, dataset_name)
-
-
-def _generic_cache_path(cfg: dict[str, Any], dataset_name: str, tag: str) -> Path:
-    output_root = Path(cfg["project"].get("output_root", "outputs/geometry_retargeting"))
-    crop_mode = str(cfg.get("preprocess", {}).get("crop_mode", cfg.get("virtual_crop", {}).get("mode", "affine")))
-    suffix = "virtual_v1" if crop_mode in {"virtual_camera", "centered_virtual_camera"} else "v1"
-    return output_root / "cache" / f"{dataset_name}_{tag}_{suffix}.pkl"
-
-
-def _load_or_build_generic_index(cfg: dict[str, Any], dataset_name: str, tag: str, builder) -> list[SampleSpec]:
-    cache_path = _generic_cache_path(cfg, dataset_name, tag)
     if cache_path.exists():
         with cache_path.open("rb") as f:
             specs = pickle.load(f)
@@ -390,64 +366,6 @@ def _ho3d_frame_has_complete_supervision(root: Path, seqs: list[str], frame_id: 
         if cam.shape != (3, 3) or not np.isfinite(cam).all():
             return False
     return True
-
-
-def _index_hggt(cfg: dict[str, Any]) -> list[SampleSpec]:
-    return _load_or_build_generic_index(cfg, "hggt_synthetic", "filesystem_index", _build_hggt_specs)
-
-
-def _build_hggt_specs(cfg: dict[str, Any]) -> list[SampleSpec]:
-    root = Path(cfg["paths"]["hggt_synthetic_root"])
-    specs: list[SampleSpec] = []
-    extracted_root = root / "data" if (root / "data").is_dir() and not any((root / name).is_dir() for name in ["large", "medium", "small"]) else root
-    for seq_dir in sorted(extracted_root.glob("*/*/*/sequence_*")):
-        rel = seq_dir.relative_to(extracted_root).parts
-        if len(rel) != 4:
-            continue
-        specs.append(
-            SampleSpec(
-                "hggt_synthetic",
-                {"scale": rel[0], "object_uuid": rel[1], "motion_id": rel[2], "sequence": rel[3]},
-            )
-        )
-    if specs:
-        return specs
-    tar_root = root / "data" if (root / "data").is_dir() else root
-    max_per_scale = int(cfg["datasets"].get("hggt_tar_max_sequences_per_scale", 0) or 0)
-    per_scale_counts: dict[str, int] = {}
-    for tar_path in sorted(tar_root.glob("*/*.tar")):
-        scale = tar_path.parent.name
-        if max_per_scale > 0 and per_scale_counts.get(scale, 0) >= max_per_scale:
-            continue
-        with tarfile.open(tar_path, "r") as tf:
-            prefixes = sorted(
-                {
-                    "/".join(name.split("/")[:3])
-                    for name in tf.getnames()
-                    if "/sequence_" in name and name.endswith("/info.json")
-                }
-            )
-        for prefix in prefixes:
-            if max_per_scale > 0 and per_scale_counts.get(scale, 0) >= max_per_scale:
-                break
-            parts = prefix.split("/")
-            if len(parts) != 3:
-                continue
-            specs.append(
-                SampleSpec(
-                    "hggt_synthetic",
-                    {
-                        "scale": scale,
-                        "object_uuid": parts[0],
-                        "motion_id": parts[1],
-                        "sequence": parts[2],
-                        "tar_path": str(tar_path),
-                        "sequence_prefix": prefix,
-                    },
-                )
-            )
-            per_scale_counts[scale] = per_scale_counts.get(scale, 0) + 1
-    return specs
 
 
 class HandCropMultiViewDataset(Dataset):

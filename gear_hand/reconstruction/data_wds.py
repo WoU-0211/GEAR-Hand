@@ -9,15 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-import cv2
 import numpy as np
 import torch
-import yaml
 from PIL import Image
 from torch.utils.data import Dataset
 
-from gear_hand.geometry_retargeting.geometry import square_affine_from_center, square_affine_from_bbox, warp_rgb_depth_mask
-from gear_hand.reconstruction.mano_wrapper import MANOWrapper
+from gear_hand.geometry_retargeting.geometry import square_affine_from_bbox, warp_rgb_depth_mask
 from gear_hand.reconstruction.virtual_crop import (
     rotate_global_orient_axis_angle,
     rotate_points,
@@ -36,7 +33,6 @@ class POEMSampleSpec:
 
 _TAR_MEMBER_CACHE: dict[str, dict[str, tarfile.TarInfo]] = {}
 _TAR_LABEL_KEYS_CACHE: dict[str, list[str]] = {}
-_HGGT_VIEW_COUNT_CACHE: dict[str, int] = {}
 
 
 def _tar_cache_key(tar_path: str | Path) -> str:
@@ -193,43 +189,12 @@ def build_poem_index(cfg: dict[str, Any], split: str = "train") -> list[POEMSamp
         for tar_path in sorted(root.glob(pattern)):
             for key in _iter_label_members(tar_path):
                 specs.append(POEMSampleSpec("freihand", str(tar_path), key))
-    if "hggt_synthetic" in datasets:
-        root = Path(roots["hggt_synthetic"])
-        split_name = "train" if split == "train" else "test"
-        split_path = root / "splits" / f"{split_name}.txt"
-        if split_path.exists():
-            for line in split_path.read_text().splitlines():
-                rel = line.strip().strip("/")
-                if rel and (root / rel).is_dir():
-                    specs.append(POEMSampleSpec("hggt_synthetic", str(root), rel))
-        else:
-            for seq_dir in sorted(root.glob("*/*/*/sequence_*")):
-                specs.append(POEMSampleSpec("hggt_synthetic", str(root), str(seq_dir.relative_to(root))))
     max_samples = int(data_cfg.get("max_samples", 0) or 0)
     if max_samples > 0:
         specs = specs[:max_samples]
     if not specs:
         raise RuntimeError(f"No POEM-v2 WDS samples found for split={split}")
     return specs
-
-
-def _hggt_sequence_dir(spec: POEMSampleSpec) -> Path:
-    return Path(spec.tar_path) / spec.key
-
-
-def _hggt_num_views(spec: POEMSampleSpec) -> int:
-    seq_dir = _hggt_sequence_dir(spec)
-    cache_key = str(seq_dir)
-    cached = _HGGT_VIEW_COUNT_CACHE.get(cache_key)
-    if cached is not None:
-        return cached
-    n = len(list((seq_dir / "images").glob("*.png")))
-    _HGGT_VIEW_COUNT_CACHE[cache_key] = n
-    return n
-
-
-def _load_hggt_image(path: Path) -> np.ndarray:
-    return np.asarray(Image.open(path).convert("RGB"))
 
 
 def _as_array_list(x: Any, n: int | None = None) -> list[Any]:
@@ -319,21 +284,6 @@ def _crop_view(
     return crop_rgb, k_crop, a, np.eye(3, dtype=np.float32)
 
 
-def _transform_points(t: np.ndarray, pts: np.ndarray) -> np.ndarray:
-    pts = np.asarray(pts, dtype=np.float64).reshape(-1, 3)
-    pts_h = np.concatenate([pts, np.ones((pts.shape[0], 1), dtype=np.float64)], axis=1)
-    return (np.asarray(t, dtype=np.float64) @ pts_h.T)[:3].T.astype(np.float32)
-
-
-def _project(points: np.ndarray, k: np.ndarray) -> np.ndarray:
-    pts = np.asarray(points, dtype=np.float64)
-    z = np.clip(pts[:, 2:3], 1e-6, None)
-    uv = pts[:, :2] / z
-    fx, fy = k[0, 0], k[1, 1]
-    cx, cy = k[0, 2], k[1, 2]
-    return np.stack([uv[:, 0] * fx + cx, uv[:, 1] * fy + cy], axis=-1).astype(np.float32)
-
-
 def _select_indices(
     num_views: int,
     dataset_name: str,
@@ -381,7 +331,6 @@ class POEMHandCropDataset(Dataset):
         self.use_virtual_crop = _is_virtual_crop_mode(self.crop_mode)
         self.seed = int(cfg.get("training", {}).get("seed", 2027))
         self.train = split == "train"
-        self._mano_cpu: MANOWrapper | None = None
         if max_steps is not None and self.train:
             self.length = int(max_steps) * int(cfg.get("training", {}).get("batch_size", 1))
         else:
@@ -417,12 +366,6 @@ class POEMHandCropDataset(Dataset):
             # silently change the DexYCB/HO3D mixture.
             for _ in range(128):
                 candidate = pool[rng.randrange(len(pool))]
-                if candidate.dataset_name == "hggt_synthetic":
-                    n_views = _hggt_num_views(candidate)
-                    if n_views >= int(requested_views):
-                        indices = _select_indices(n_views, candidate.dataset_name, self.cfg, self.train, rng, requested_views)
-                        return self._make_hggt_synthetic_sample(candidate, indices)
-                    continue
                 with tarfile.open(candidate.tar_path, "r") as tf:
                     label = _load_label_from_tar(tf, candidate.key)
                     n_views = len(_as_array_list(label.get("cam_intr", [])))
@@ -431,10 +374,6 @@ class POEMHandCropDataset(Dataset):
                     if n_views >= int(requested_views):
                         indices = _select_indices(n_views, candidate.dataset_name, self.cfg, self.train, rng, requested_views)
                         return self._make_sample(tf, candidate, label, indices)
-        if spec.dataset_name == "hggt_synthetic":
-            n_views = _hggt_num_views(spec)
-            indices = _select_indices(n_views, spec.dataset_name, self.cfg, self.train, rng, requested_views)
-            return self._make_hggt_synthetic_sample(spec, indices)
         with tarfile.open(spec.tar_path, "r") as tf:
             label = _load_label_from_tar(tf, spec.key)
             n_views = len(_as_array_list(label.get("cam_intr", [])))
@@ -442,129 +381,6 @@ class POEMHandCropDataset(Dataset):
                 n_views = sum(1 for m in _member_index(spec.tar_path) if m.startswith(spec.key + ".image_"))
             indices = _select_indices(n_views, spec.dataset_name, self.cfg, self.train, rng, requested_views)
             return self._make_sample(tf, spec, label, indices)
-
-    def _get_mano_cpu(self) -> MANOWrapper:
-        if self._mano_cpu is None:
-            mano_cfg = self.cfg.get("mano", {})
-            self._mano_cpu = MANOWrapper(
-                mano_cfg.get("assets_root", "assets/mano_v1_2"),
-                allow_mock=bool(mano_cfg.get("allow_mock", False)),
-                flat_hand_mean=bool(mano_cfg.get("flat_hand_mean", True)),
-            ).eval()
-        return self._mano_cpu
-
-    def _make_hggt_synthetic_sample(self, spec: POEMSampleSpec, indices: list[int]) -> dict[str, Any]:
-        seq_dir = _hggt_sequence_dir(spec)
-        image_paths = sorted((seq_dir / "images").glob("*.png"))
-        if not image_paths:
-            raise FileNotFoundError(f"No HGGT synthetic images found under {seq_dir / 'images'}")
-        intrinsics_path = seq_dir / "camera" / "intrinsics.txt"
-        extrinsics_dir = seq_dir / "camera" / "extrinsics"
-        info_path = seq_dir / "info.json"
-        if not intrinsics_path.exists() or not extrinsics_dir.exists() or not info_path.exists():
-            raise FileNotFoundError(f"HGGT synthetic sample lacks camera/info files: {seq_dir}")
-
-        k0 = np.loadtxt(intrinsics_path).astype(np.float32)
-        info = json.loads(info_path.read_text())
-        mano_params = info.get("mano_params", {})
-        pose_world = np.concatenate(
-            [
-                np.asarray(mano_params["global_orient"], dtype=np.float32).reshape(3),
-                np.asarray(mano_params["hand_pose"], dtype=np.float32).reshape(45),
-            ],
-            axis=0,
-        )
-        betas = np.asarray(mano_params["betas"], dtype=np.float32).reshape(10)
-        transl_world = np.asarray(mano_params["transl"], dtype=np.float32).reshape(3)
-
-        with torch.no_grad():
-            mano_out = self._get_mano_cpu()(
-                torch.from_numpy(pose_world[None]),
-                torch.from_numpy(betas[None]),
-                transl=torch.from_numpy(transl_world[None]),
-            )
-        verts_world = mano_out["verts"][0].detach().cpu().numpy().astype(np.float32)
-        joints_world = mano_out["joints"][0].detach().cpu().numpy().astype(np.float32)
-
-        crop_images: list[np.ndarray] = []
-        crop_intr: list[np.ndarray] = []
-        rel_extr: list[np.ndarray] = []
-        virtual_w2c: list[np.ndarray] = []
-        view_ids: list[str] = []
-
-        for i in indices:
-            img_path = image_paths[i]
-            view_id = img_path.stem
-            img = _load_hggt_image(img_path)
-            h, w = img.shape[:2]
-            center = np.array([(w - 1) / 2.0, (h - 1) / 2.0], dtype=np.float32)
-            scale = float(max(h, w))
-            crop_rgb, k_crop, _a, q = _crop_view(
-                img, k0, center, scale, self.crop_size, self.bbox_expand, self.crop_mode
-            )
-            e_w2c = np.loadtxt(extrinsics_dir / f"{view_id}.txt").astype(np.float32)
-            if e_w2c.shape == (3, 4):
-                e4 = np.eye(4, dtype=np.float32)
-                e4[:3, :4] = e_w2c
-                e_w2c = e4
-            if self.use_virtual_crop:
-                e_virtual = virtualize_extrinsic_w2c(e_w2c, q).astype(np.float32)
-            else:
-                e_virtual = e_w2c.astype(np.float32)
-            crop_images.append(np.moveaxis(crop_rgb.astype(np.float32) / 255.0, -1, 0))
-            crop_intr.append(k_crop.astype(np.float32))
-            virtual_w2c.append(e_virtual)
-            view_ids.append(view_id)
-
-        e_first = np.asarray(virtual_w2c[0], dtype=np.float64)
-        for e_w2c in virtual_w2c:
-            rel = np.asarray(e_w2c, dtype=np.float64) @ np.linalg.inv(e_first)
-            rel_extr.append(rel.astype(np.float32))
-
-        target_verts = _transform_points(e_first, verts_world)
-        target_joints = _transform_points(e_first, joints_world)
-        mano_pose = pose_world.copy()
-        mano_pose[:3] = rotate_global_orient_axis_angle(mano_pose[:3], e_first[:3, :3])
-
-        joints2d_crop: list[np.ndarray] = []
-        joints_vis_crop: list[np.ndarray] = []
-        for k_crop, rel in zip(crop_intr, rel_extr):
-            joints_view = _transform_points(rel, target_joints)
-            j2d = _project(joints_view, k_crop)
-            z = joints_view[:, 2]
-            inside = (
-                (z > 1e-6)
-                & np.isfinite(j2d).all(axis=1)
-                & (j2d[:, 0] >= 0.0)
-                & (j2d[:, 0] < float(self.crop_size))
-                & (j2d[:, 1] >= 0.0)
-                & (j2d[:, 1] < float(self.crop_size))
-            )
-            joints2d_crop.append(j2d.astype(np.float32))
-            joints_vis_crop.append(inside.astype(bool))
-
-        return {
-            "images": torch.from_numpy(np.stack(crop_images, axis=0).astype(np.float32)),
-            "intrinsics": torch.from_numpy(np.stack(crop_intr, axis=0).astype(np.float32)),
-            "extrinsics_w2c": torch.from_numpy(np.stack(rel_extr, axis=0).astype(np.float32)),
-            "target_joints_2d": torch.from_numpy(np.stack(joints2d_crop, axis=0).astype(np.float32)),
-            "target_joints_2d_vis": torch.from_numpy(np.stack(joints_vis_crop, axis=0).astype(bool)),
-            "target_joints_3d": torch.from_numpy(target_joints.astype(np.float32)),
-            "target_verts_3d": torch.from_numpy(target_verts.astype(np.float32)),
-            "mano_pose": torch.from_numpy(mano_pose.astype(np.float32)),
-            "mano_shape": torch.from_numpy(betas.astype(np.float32)),
-            "has_mano": torch.tensor(True, dtype=torch.bool),
-            "mano_convention_flat_hand_mean": torch.tensor(
-                bool(self.cfg.get("mano", {}).get("flat_hand_mean", True)),
-                dtype=torch.bool,
-            ),
-            "mano_param_loss_mask": torch.tensor(True, dtype=torch.bool),
-            "view_mask": torch.ones(len(indices), dtype=torch.bool),
-            "dataset_name": spec.dataset_name,
-            "scene_id": spec.key,
-            "frame_id": Path(spec.key).name,
-            "view_ids": view_ids,
-        }
 
     def _make_sample(self, tf: tarfile.TarFile, spec: POEMSampleSpec, label: dict[str, Any], indices: list[int]) -> dict[str, Any]:
         crop_images: list[np.ndarray] = []

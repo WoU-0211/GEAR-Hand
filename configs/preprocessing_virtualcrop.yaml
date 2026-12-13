@@ -5,7 +5,6 @@ project:
 paths:
   dexycb_root: data/raw/DexYCB
   ho3d_root: data/raw/HO3D_v3
-  hggt_synthetic_root: data/raw/HGGT-synthetic-data
   poem_v2_root: data/POEM-v2
   poem_v2_tars: data/POEM-v2/dataset_tars
 
@@ -32,11 +31,9 @@ datasets:
   max_views:
     dexycb: 8
     ho3d: 5
-    hggt_synthetic: 10
   max_samples:
     dexycb: 0
     ho3d: 0
-    hggt_synthetic: 0
 
 examples:
   output_dir: outputs/preprocessing/examples

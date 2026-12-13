@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
@@ -14,14 +13,6 @@ from gear_hand.checkpoint import (
     _validate_release_component,
     extract_model_state,
 )
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def export_checkpoint(checkpoint: Path, output: Path) -> dict:
@@ -51,18 +42,8 @@ def export_checkpoint(checkpoint: Path, output: Path) -> dict:
         _validate_release_component(component, values)
     output.mkdir(parents=True)
     manifest = {
-        "project": "GEAR-Hand",
-        "format_version": 2,
         "release_format": "single_complete_model",
-        "training_step": int(raw.get("step", -1)),
         "mano_flat_hand_mean": bool(torch.count_nonzero(mean) == 0),
-        "source_checkpoint_sha256": sha256_file(checkpoint),
-        "learned_components": {
-            name: {"tensor_count": len(values), "parameter_count": sum(v.numel() for v in values.values())}
-            for name, values in components.items()
-        },
-        "included": ["VGGT base", "aggregator LoRA", "Coarse decoder/heads", "Ordered-Vertex Refiner"],
-        "excluded": ["MANO assets/buffers", "optimizer", "scheduler", "scaler"],
     }
     values = {k: v for k, v in state.items() if not k.startswith("mano.")}
     path = output / "model.safetensors"
@@ -70,14 +51,7 @@ def export_checkpoint(checkpoint: Path, output: Path) -> dict:
     restored = load_file(str(path))
     if set(restored) != set(values) or not all(torch.equal(restored[k], v) for k, v in values.items()):
         raise RuntimeError("Full model tensor round-trip mismatch")
-    digest = sha256_file(path)
-    manifest["weights"] = {
-        "file": "model.safetensors", "tensor_count": len(values),
-        "tensor_elements": sum(v.numel() for v in values.values()),
-        "size_bytes": path.stat().st_size, "sha256": digest, "exact_round_trip": True,
-    }
     (output / "weights_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    (output / "checksums.sha256").write_text(f"{digest}  model.safetensors\n")
     return manifest
 
 

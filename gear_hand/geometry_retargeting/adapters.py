@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import glob
-import json
-import os
 import pickle
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,9 +13,7 @@ from PIL import Image
 from .geometry import (
     depth_to_camera_points,
     depth_to_camera_points_limited,
-    depth_to_first_frame_points,
     poem_affine_from_points,
-    sample_rgb_at_valid,
     square_affine_from_bbox,
     square_affine_from_center,
     to_4x4,
@@ -462,137 +457,4 @@ class HO3DCropAdapter:
                 "bbox_source": "POEM-v2 dataset tar bbox_center/bbox_scale" if poem_views else "HO3D projected handJoints3D fallback",
                 "point_region_source": "all valid crop depth pixels; HO3D trans_i selected by cam_orders.txt",
             },
-        }
-
-
-def _nearest_hggt_depth(npz_path: Path) -> np.ndarray:
-    data = np.load(npz_path)
-    candidates: list[np.ndarray] = []
-    for depth_key, opacity_key in [("hand_depth", "hand_opacity"), ("object_depth", "object_opacity")]:
-        if depth_key not in data.files:
-            continue
-        depth = np.asarray(data[depth_key], dtype=np.float32)
-        opacity = np.asarray(data[opacity_key], dtype=np.float32) if opacity_key in data.files else depth > 0
-        if depth.ndim == 2:
-            depth = depth[None, ...]
-        elif depth.ndim == 3 and depth.shape[-1] <= 16:
-            depth = np.moveaxis(depth, -1, 0)
-        if opacity.ndim == 2:
-            opacity = opacity[None, ...]
-        elif opacity.ndim == 3 and opacity.shape[-1] <= 16:
-            opacity = np.moveaxis(opacity, -1, 0)
-        masked = np.where((opacity > 0.5) & np.isfinite(depth) & (depth > 0), depth, np.inf)
-        candidates.append(masked)
-    if not candidates:
-        raise ValueError(f"No depth layers found in {npz_path}")
-    stack = np.concatenate(candidates, axis=0)
-    nearest = np.min(stack, axis=0)
-    nearest[~np.isfinite(nearest)] = 0.0
-    return nearest.astype(np.float32)
-
-
-class HGGTSyntheticCropAdapter:
-    dataset_name = "hggt_synthetic"
-
-    def __init__(self, root: str | Path, crop_size: int = 518):
-        self.root = Path(root)
-        self.crop_size = int(crop_size)
-
-    def load_example(self, cfg: dict[str, Any]) -> dict[str, Any]:
-        seq_dir = self.root / cfg["scale"] / cfg["object_uuid"] / str(cfg["motion_id"]) / cfg["sequence"]
-        image_paths = sorted((seq_dir / "images").glob("*.png"))
-        intrinsics_path = seq_dir / "camera" / "intrinsics.txt"
-        extrinsics_dir = seq_dir / "camera" / "extrinsics"
-        has_camera = intrinsics_path.exists() and extrinsics_dir.exists()
-        has_depth = (seq_dir / "multi_depth_gt").exists()
-        if not has_camera:
-            return {
-                "dataset_name": self.dataset_name,
-                "scene_id": str(seq_dir),
-                "frame_id": cfg["sequence"],
-                "view_ids": [p.stem for p in image_paths],
-                "has_camera": False,
-                "has_depth": bool(has_depth),
-                "has_point": False,
-                "loss_masks": {"camera": False, "depth": False, "point": False},
-                "views": [],
-                "metadata": {"reason": "missing camera/intrinsics or camera/extrinsics"},
-            }
-        k0 = np.loadtxt(intrinsics_path).astype(np.float64)
-        views: list[CropView] = []
-        e_first = None
-        for img_path in image_paths:
-            view_id = img_path.stem
-            rgb = _read_rgb(img_path)
-            h, w = rgb.shape[:2]
-            depth = _nearest_hggt_depth(seq_dir / "multi_depth_gt" / f"{view_id}_multi_depth.npz") if has_depth else None
-            e_w2c = to_4x4(np.loadtxt(extrinsics_dir / f"{view_id}.txt"))
-            side = float(max(h, w))
-            cx = (w - 1) / 2.0
-            cy = (h - 1) / 2.0
-            a, crop_params = square_affine_from_center(cx, cy, side, self.crop_size)
-            crop_rgb, crop_depth, inside = warp_rgb_depth_mask(rgb, depth, a, self.crop_size)
-            k_crop = a @ k0
-            crop_mask = valid_depth_mask(crop_depth, inside) if crop_depth is not None else inside
-            if e_first is None:
-                e_first = e_w2c
-            if crop_depth is not None:
-                pts_cam, ys, xs = depth_to_camera_points(crop_depth, k_crop, crop_mask)
-                t_cam_to_master = np.linalg.inv(e_w2c)
-                pts_first = transform_points(e_first @ t_cam_to_master, pts_cam)
-                pts_master = transform_points(t_cam_to_master, pts_cam)
-                colors = crop_rgb[ys, xs].reshape(-1, 3).astype(np.uint8)
-            else:
-                t_cam_to_master = np.linalg.inv(e_w2c)
-                pts_first = np.zeros((0, 3), dtype=np.float32)
-                pts_master = np.zeros((0, 3), dtype=np.float32)
-                colors = np.zeros((0, 3), dtype=np.uint8)
-            view = CropView(
-                view_id=view_id,
-                rgb=rgb,
-                depth=depth,
-                crop_rgb=crop_rgb,
-                crop_depth=crop_depth,
-                crop_mask=crop_mask,
-                original_k=k0.copy(),
-                crop_k=k_crop,
-                affine_a=a,
-                extrinsic_w2c=e_w2c,
-                t_cam_to_master=t_cam_to_master,
-                relative_extrinsic_to_first=None,
-                bbox_xyxy=[0.0, 0.0, float(w - 1), float(h - 1)],
-                crop_params=crop_params,
-                point_mask=crop_mask,
-                points_first=pts_first,
-                points_master=pts_master,
-                crop_raw_region_points_master=pts_master,
-                crop_raw_region_colors=colors,
-                official_points_master=None,
-                official_colors=None,
-                colors=colors,
-                metadata={
-                    "view_id": view_id,
-                    "crop_source": "hggt_full_image_square_resize",
-                    "valid_depth_ratio": float(crop_mask.mean()) if crop_mask.size else 0.0,
-                    "point_mask_ratio": float(crop_mask.mean()) if crop_mask.size else 0.0,
-                    "principal_point_offset_crop_from_center": [
-                        float(k_crop[0, 2] - self.crop_size / 2.0),
-                        float(k_crop[1, 2] - self.crop_size / 2.0),
-                    ],
-                    "principal_point_raw": [float(k0[0, 2]), float(k0[1, 2])],
-                    "principal_point_crop": [float(k_crop[0, 2]), float(k_crop[1, 2])],
-                },
-            )
-            views.append(view)
-        _finalize_views(views)
-        return {
-            "dataset_name": self.dataset_name,
-            "scene_id": str(seq_dir.relative_to(self.root)),
-            "frame_id": cfg["sequence"],
-            "view_ids": [v.view_id for v in views],
-            "has_camera": True,
-            "has_depth": bool(has_depth),
-            "has_point": bool(has_depth),
-            "loss_masks": {"camera": True, "depth": bool(has_depth), "point": bool(has_depth)},
-            "views": views,
         }

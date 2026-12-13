@@ -95,7 +95,6 @@ def main() -> None:
     min_views = {
         "dexycb": min(8, int(cfg["datasets"].get("max_views", {}).get("dexycb", 8))),
         "ho3d": min(5, int(cfg["datasets"].get("max_views", {}).get("ho3d", 5))),
-        "hggt_synthetic": min(8, int(cfg["datasets"].get("max_views", {}).get("hggt_synthetic", 8))),
     }
 
     summary: dict[str, Any] = {
@@ -105,7 +104,7 @@ def main() -> None:
         "view_counts_requested": list(VIEW_COUNTS),
         "datasets": {},
     }
-    for dataset_name in ("dexycb", "ho3d", "hggt_synthetic"):
+    for dataset_name in ("dexycb", "ho3d"):
         spec, sample = _load_first_valid_sample(
             dataset_name,
             index[dataset_name],
